@@ -1,0 +1,762 @@
+name: KittyTune battery check
+'on':
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  battery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Read selected fork revision
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          path: fork
+          persist-credentials: false
+      - name: Read the pinned audit reference
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: alan7383/kittytune
+          ref: 994431bc73c06f2ab5152b0c476e79ecd4f82b64
+          path: base
+          persist-credentials: false
+      - name: Source fingerprints 1
+        shell: bash
+        run: |
+          cat > "$RUNNER_TEMP/kt-check.py" <<'KT_PY'
+          FILES=['app/src/main/AndroidManifest.xml', 'app/src/main/cpp/KittyTuneAudioDSP.cpp', 'app/src/main/cpp/ebur128/ebur128.c', 'app/src/main/cpp/ebur128/ebur128.h', 'app/src/main/java/com/alananasss/kittytune/KittyTuneApp.kt', 'app/src/main/java/com/alananasss/kittytune/audio/AudioRoutingMatrix.kt', 'app/src/main/java/com/alananasss/kittytune/audio/ai/AiDetectionManager.kt', 'app/src/main/java/com/alananasss/kittytune/audio/automix/AutomixDuckAudioProcessor.kt', 'app/src/main/java/com/alananasss/kittytune/audio/automix/DjStemAudioProcessor.kt', 'app/src/main/java/com/alananasss/kittytune/audio/automix/MixSweepAudioProcessor.kt', 'app/src/main/java/com/alananasss/kittytune/audio/beat/LiveBeatAudioProcessor.kt', 'app/src/main/java/com/alananasss/kittytune/audio/haptics/HapticAudioProcessor.kt', 'app/src/main/java/com/alananasss/kittytune/audio/haptics/PlayerHapticManager.kt', 'app/src/main/java/com/alananasss/kittytune/audio/normalization/LoudnessPreAnalyzer.kt', 'app/src/main/java/com/alananasss/kittytune/audio/normalization/LoudnessStore.kt', 'app/src/main/java/com/alananasss/kittytune/audio/normalization/SafetyLimiterProcessor.kt', 'app/src/main/java/com/alananasss/kittytune/audio/normalization/TrackNormalizerProcessor.kt', 'app/src/main/java/com/alananasss/kittytune/audio/silence/SilenceDetectorAudioProcessor.kt', 'app/src/main/java/com/alananasss/kittytune/audio/usb/BitPerfectAudioProcessorChain.kt', 'app/src/main/java/com/alananasss/kittytune/audio/usb/BitPerfectContainerAudioProcessor.kt', 'app/src/main/java/com/alananasss/kittytune/data/AchievementManager.kt', 'app/src/main/java/com/alananasss/kittytune/data/AudioScannerManager.kt', 'app/src/main/java/com/alananasss/kittytune/data/BlockManager.kt', 'app/src/main/java/com/alananasss/kittytune/data/DownloadManager.kt', 'app/src/main/java/com/alananasss/kittytune/data/HistoryRepository.kt', 'app/src/main/java/com/alananasss/kittytune/data/LocalMediaRepository.kt', 'app/src/main/java/com/alananasss/kittytune/data/LyricsCache.kt', 'app/src/main/java/com/alananasss/kittytune/data/MusicManager.kt', 'app/src/main/java/com/alananasss/kittytune/data/PlaybackService.kt', 'app/src/main/java/com/alananasss/kittytune/data/QueueSnapshots.kt', 'app/src/main/java/com/alananasss/kittytune/data/SocialProofRepository.kt', 'app/src/main/java/com/alananasss/kittytune/data/WaveformRepository.kt', 'app/src/main/java/com/alananasss/kittytune/data/auto/AndroidAutoLyrics.kt', 'app/src/main/java/com/alananasss/kittytune/data/cover/AnimatedCoverResolver.kt', 'app/src/main/java/com/alananasss/kittytune/data/cover/AppleMusicCanvasProvider.kt', 'app/src/main/java/com/alananasss/kittytune/data/local/AppDatabase.kt', 'app/src/main/java/com/alananasss/kittytune/data/local/Entities.kt', 'app/src/main/java/com/alananasss/kittytune/data/local/ExternalPlaylists.kt', 'app/src/main/java/com/alananasss/kittytune/data/local/PlayerPreferences.kt', 'app/src/main/java/com/alananasss/kittytune/data/messages/Messages.kt', 'app/src/main/java/com/alananasss/kittytune/data/network/SoundCloudPlaylistRepository.kt', 'app/src/main/java/com/alananasss/kittytune/data/network/SoundCloudTelemetryTracker.kt', 'app/src/main/java/com/alananasss/kittytune/data/notifications/AppNotifiers.kt', 'app/src/main/java/com/alananasss/kittytune/data/notifications/Notifications.kt', 'app/src/main/java/com/alananasss/kittytune/data/sync/ConnectManager.kt', 'app/src/main/java/com/alananasss/kittytune/data/sync/SyncPeers.kt', 'app/src/main/java/com/alananasss/kittytune/data/sync/SyncPlayback.kt', 'app/src/main/java/com/alananasss/kittytune/ui/MainScreen.kt', 'app/src/main/java/com/alananasss/kittytune/ui/history/HistoryScreen.kt', 'app/src/main/java/com/alananasss/kittytune/ui/history/HistoryViewModel.kt', 'app/src/main/java/com/alananasss/kittytune/ui/home/HomeScreen.kt', 'app/src/main/java/com/alananasss/kittytune/ui/home/HomeViewModel.kt', 'app/src/main/java/com/alananasss/kittytune/ui/library/LibraryScreen.kt', 'app/src/main/java/com/alananasss/kittytune/ui/library/LibraryViewModel.kt', 'app/src/main/java/com/alananasss/kittytune/ui/library/PlaylistDetailScreen.kt', 'app/src/main/java/com/alananasss/kittytune/ui/messages/InboxScreen.kt', 'app/src/main/java/com/alananasss/kittytune/ui/player/DjFlowController.kt', 'app/src/main/java/com/alananasss/kittytune/ui/player/ManualLyricsSearch.kt', 'app/src/main/java/com/alananasss/kittytune/ui/player/PlayerViewModel.kt', 'app/src/main/java/com/alananasss/kittytune/ui/player/apple/AppleMusicPlayerScreen.kt', 'app/src/main/java/com/alananasss/kittytune/ui/player/audio/AudioProcessors.kt', 'app/src/main/java/com/alananasss/kittytune/ui/player/audio/EqualizerAudioProcessor.kt', 'app/src/main/java/com/alananasss/kittytune/ui/player/audio/FxDeck.kt', 'app/src/main/java/com/alananasss/kittytune/ui/player/audio/PlayerEffectsAudioProcessor.kt', 'app/src/main/java/com/alananasss/kittytune/ui/player/lyrics/LyricsEnhanced.kt', 'app/src/main/java/com/alananasss/kittytune/ui/player/lyrics/LyricsScreen.kt', 'app/src/main/java/com/alananasss/kittytune/ui/player/lyrics/PlayerInlineLyrics.kt', 'app/src/main/java/com/alananasss/kittytune/ui/player/pixel/PixelPlayerScreen.kt', 'app/src/main/java/com/alananasss/kittytune/ui/profile/PlayerCustomizationScreen.kt', 'app/src/main/java/com/alananasss/kittytune/ui/widget/MusicWidget.kt', 'app/src/main/java/com/alananasss/kittytune/ui/widget/PetWidget.kt', 'app/src/main/java/com/alananasss/kittytune/utils/PlayerArtworkCache.kt', 'app/src/main/java/com/alananasss/kittytune/wear/WearableStatePublisher.kt', 'gradle/libs.versions.toml']
+          TESTS={
+          'B01': ('Negative lyrics hit falls through to resolution', [(26, 84, '9f694bdb12449fd7e576'), (58, 3433, 'e76488d617c299eb3c50'), (58, 3457, '699a15834eb70fed45b4')], [(26, 55, 56, 2, '78ee4bf0a41e499f4123', 'c8f7343b6f6b5d66a985'), (26, 76, 86, 9, '97d9903308255298fbc8', '0c81cab0f01500eb04fb'), (58, 3421, 3446, 20, 'bb149953296d730f6afe', '32683b64b69ab13b4b91'), (58, 3457, 3476, 18, '699a15834eb70fed45b4', '3386bd24b5a497e52abb'), (58, 3854, 3875, 19, 'b0ef4fcf04456e65a61a', 'ee27ccd00fd705589749')]),
+          'B02': ('Background lyrics option search after applying a payload', [(58, 3518, 'b5cf9dcffe3f5ebcf49e'), (58, 3531, '5b669b05fc3e4207313b'), (58, 4299, '9fd2b188aef9cf2b7137'), (58, 4303, 'c9efe62fc37ca634cad7')], [(58, 6330, 6335, 6, '8796ed1eb56094c50b62', '28e63a870d6c4eb9ecee'), (58, 3430, 3445, 13, '430d20fa942931b1fd0e', '81217f29df76a32066a7'), (58, 3518, 3533, 15, 'b5cf9dcffe3f5ebcf49e', '0a415ede1460e9a4df0e'), (58, 4296, 4318, 22, '4ebaf39b52e70774e5d3', '10be0fec0eb15fbefd1a'), (58, 4256, 4278, 23, 'dfec53d0094fa2ca7c6d', '29b4b609ae16b5a577de'), (57, 38, 52, 14, '97fba423562acac74526', '4ac0e7b429eda7f1776e')]),
+          'B03': ('No successor returns before prefetch cancellation', [(58, 3638, 'c94fa6c20e4bc0cf02c5'), (58, 3649, 'd79b4f0672d88f309f1c')], [(58, 3378, 3408, 30, '24facd68537a110e3ee1', '6f923859f57e4bcf5699'), (58, 3637, 3656, 18, '5ef607d9f4f8f7356f6b', 'bb517b22236fcad28660'), (58, 3672, 3688, 15, 'e0f4ab6e727c06ab93a4', '91c505db5a64bed104a3')]),
+          'B04': ('Auto and player use different provider keys', [(28, 689, '8977b31df51f71a8e46c'), (26, 79, '05a8d94fc8c5d5d6ee95'), (58, 3432, '430d20fa942931b1fd0e')], [(28, 687, 709, 23, '6ce54aa203f1facfeed9', 'c131831d2e4af9faaffe'), (28, 715, 728, 14, 'e16f4498a8bdac142fd8', '5409adae1338f51b4bc6'), (26, 32, 45, 14, '0b4fa67e64bd560e4db5', 'c6eab8533f9b47d40f95'), (26, 76, 86, 9, '97d9903308255298fbc8', '0c81cab0f01500eb04fb'), (26, 101, 105, 5, '6a6ec84588078757e30b', '4ccda06acb469c02006a'), (58, 3428, 3438, 8, 'a0ff99dfd01eba4e9b48', 'd5f33a8cd74476f43df9'), (38, 1850, 1857, 8, 'a5f9eb45c4f6a650e499', '0acff632a99d2cb20a64')]),
+          'B05': ('Repeated lyric lookup and linear line scan in Auto', [(28, 745, 'fc48b531b1c03f4c8015'), (28, 762, 'a17097ef9c4150be709a'), (32, 6, '79e54fa1573ee549319c'), (32, 72, '67d373db10dd2acee330')], [(28, 237, 269, 31, '7d7caeb8330ffdc38152', 'ac45bf918c488fc48bee'), (28, 671, 693, 21, '2d3c7c5245b12cc9ac67', '47e08027a8f017ed9d5a'), (28, 732, 763, 27, '376b1ff038b3e5b1653c', '81f08cc0a7a843fc0709'), (32, 5, 31, 24, '5faa92f4179564bd3fe1', '1647bc78ac8ed089ca46'), (32, 36, 59, 21, '5e23643d44f4654cfa3e', 'a846717b80999bfe45dc'), (32, 70, 96, 26, '9f71616988328f945731', '916815395f29fe8b1148')]),
+          'B06': ('Remote playback requests an untimed partial wake lock', [(28, 224, '6c1d14d7740202f7b415'), (28, 444, '27adc5cb675783416c33'), (28, 445, '104b8b56dd842cba3d1c')], [(44, 15, 25, 10, '88536742beaa133af2f9', '352ea02dc62ee57fbd46'), (28, 211, 228, 18, 'a07315602cad7d08d89d', '517a8d8c156c6130dcad'), (28, 440, 450, 11, '63f9eae3f922008ac2a6', '775b30c3189d8790a25e'), (28, 590, 597, 5, 'd73a69f843062c09e90d', 'ac887f2009e94c6827b0'), (28, 1030, 1036, 7, '5a3805dcb153c07f831d', '76a7e9005b454fe28436')]),
+          'B07': ('Periodic Wear data publication during playback', [(28, 429, 'b415322a83a2d0f5f8d4'), (28, 430, 'e97eaa976c0a0263af35'), (72, 327, '85057ab9c92c3178dfc9')], [(28, 123, 126, 4, 'ef02d61d6a6e4ebfca92', '8da1ff625db832f82c53'), (28, 424, 438, 15, '6cdfc0b7c2ac1342f083', 'c1df1ffc4c5a830eeb7e'), (72, 137, 146, 9, '93c1dfc6f2f21a77e58c', '3a259fba6bd0938c57a2'), (72, 290, 310, 20, 'b555acd554269e10f113', '8e42fc83dca5b5001d41'), (72, 323, 334, 12, '35a89130fa12fde31e03', '4d42a24ff61811fe87e0')]),
+          'B08': ('Pet widget acquires live beat demand and polls', [(70, 241, 'b154ff56a86ec33d904b'), (70, 264, '184c98724d2272eb8768'), (70, 320, 'c40bfc3bce2ba7086c10')], [(70, 162, 181, 18, '7c41cb6f015705e488cb', '1c3ee7a48f16615a2ad4'), (70, 226, 231, 6, 'dd64a46e947ccceb6a7c', '8ac531b9dbbe52bf15e0'), (70, 236, 245, 9, 'aae5a37674914e5a0bb1', '6cc50413f0b60ae68a29'), (70, 260, 278, 19, 'f02d42f0a4e4799c2d00', 'b21ba0d96ce3d6e6c73e'), (70, 297, 324, 28, '33c356ecae5445cf6eff', '63d7dc0c4d7cb45b3c78'), (10, 34, 53, 17, 'fca12afb7d245f60bdec', '818f9e8809c02c38d2b1')]),
+          'B09': ('Lyrics windows request a lit screen despite opt-in defaulting off', [(47, 389, '92bb260de91d77f4986c'), (65, 169, '42acb77eeb206ca24700'), (67, 225, '6d413c52558b075c6c85'), (38, 1463, '115fbf504207f78e528e')], [(47, 386, 392, 7, 'da4208d0153faf4a8df8', 'b78b352f212bc7865dad'), (65, 166, 173, 8, 'dbdf3cb606fc6170a5bf', '22240737dd160ed2cce8'), (67, 218, 230, 12, 'dbdf3cb606fc6170a5bf', '93f569d6888566c25d18'), (68, 939, 949, 11, '611d899b97f5d6c7f629', 'ef9fc117e4ffd5b9136a'), (38, 1463, 1464, 2, '115fbf504207f78e528e', '604676e0c3e238e2099c')]),
+          'B10': ('Trim watcher polls even with empty trims', [(58, 1401, '530d1c967afc50d209a4'), (58, 1402, '6b00f9efb60d52c6cef5'), (58, 1405, '2e382a0c3d72877c51dc'), (58, 2239, '52f6490c749abf5c1ca6')], [(4, 23, 31, 6, 'b5fc9393a503df30611e', 'b0b61cd39d06814690ca'), (58, 1204, 1205, 2, 'd709947a5bb8c84c54de', 'e6b627cfa7c080baf3df'), (58, 1397, 1419, 21, 'ac41b0dbd996b4db1465', 'ffdceed66ce03aea8f81'), (58, 2233, 2240, 7, 'a258b6e59f29c0f255ce', 'f1c64747b92ded37fddf')]),
+          'B11': ('Sleep timer uses fade interval for ordinary countdown', [(38, 700, '4c3268f76616976548e4'), (58, 9543, 'cf530e756463b922c08a'), (58, 9544, 'e9bf59ed392143168e9a')], [(38, 699, 701, 2, '03ebef4c0f0da382f050', 'bb98ca1151b67809558a'), (58, 9510, 9546, 32, 'e227889c5e273acb2539', '0c2b3d291eaa911408ed'), (58, 9549, 9556, 7, '51011ad40486d7691dbc', '3ea8c27dfd516631d258'), (58, 9618, 9625, 8, '7b225af2a3ba0f456855', 'ca253e40aafa417ea0b0')]),
+          'B12': ('Paused enhanced lyrics keep polling', [(64, 131, 'f8d8705146753b380b64'), (64, 161, 'a28c36ff3ebffcf2808d')], [(65, 422, 432, 11, '94f54316ae4f8279f167', '2f527c502f874f76fa78'), (64, 120, 163, 40, 'f2d869311a3dd4a4fb3b', 'a816ea8998bdffa8492a')]),
+          'B13': ('Position change invalidates the inline lyrics filter', [(66, 152, '63c19170ed8f45e4d67f'), (66, 154, 'ad259c5a17ba1d23750d')], [(59, 2080, 2114, 29, 'ed2208cfc196220c3ed3', 'a8569ae1e6aee40a4084'), (66, 63, 87, 24, '770b3740d1e4e60cf0e7', '6ddff481d399666f3823'), (66, 128, 160, 30, 'f726a59625784c770d4d', '4f9efdf1a16b0f3151c2')]),
+          'B14': ('AI queue key omits successor identity', [(58, 2217, '00f31537521644afcde2'), (58, 2225, '884129a10a41e0160ea1'), (58, 2226, '21526444bfe6af577f40'), (6, 547, '68f2648a93d89879e01a')], [(58, 2211, 2231, 20, '2b67346e049ff4503314', '99adba81a061039d5534'), (6, 169, 173, 5, 'f13330612845f0ee0f8a', '9b332500b92ce9014ab2'), (6, 354, 360, 5, '0ca6d3da651dfbf7c989', '548d146c4c832ba9344f'), (6, 543, 584, 34, '21f4b9b18995693158b1', 'e79576e943cfb47ee2d1')]),
+          'B15': ('Notification polling tied to composition lifetime', [(47, 320, '8cf7a76dd4baa34297d5'), (47, 321, '7684861c6775980562e7'), (42, 53, '978e01a00a726fbdcfa1')], [(47, 192, 199, 6, '9fe74626f1e42115c993', '4fb08006b8ef000e2364'), (47, 287, 307, 21, 'bece5f722e44cc87daa3', 'c70d8d36eb0324ca1ae3'), (47, 320, 324, 5, '8cf7a76dd4baa34297d5', 'beaf18a4f0eb91ee75ed'), (42, 42, 66, 24, 'e6bb34edf1eea0ff1cb4', 'f13a2e352837a937df77')]),
+          'B16': ('Activity page fetched before notification eligibility check', [(42, 98, 'e0a9f1c6ac1f042a0587'), (42, 99, 'd5d60b5d09b44bf9c6f4'), (42, 108, '72a9d868305e4eb115ff')], [(42, 34, 35, 1, '3dffc87e262330438a1f', '3dffc87e262330438a1f'), (42, 97, 115, 19, 'fc29803b6e790e776950', '3c3ad5696070518ed0d4'), (43, 267, 286, 19, '31f38cdfe54ad6427cb8', '203d0061960366c345dc')]),
+          'B17': ('Inbox and notifier each ask for unread conversations', [(55, 237, '41ab87c863b725d81645'), (55, 243, '0be77f33d969183e4413'), (39, 238, '2165337fbc23bdcc33ed'), (42, 64, 'f2a74d3176b2d895c04d')], [(55, 210, 246, 34, '45626d67d1be02e0b756', 'e67fde45b7c9491e4896'), (39, 228, 244, 15, '3e489c64252bf84c457f', '772ba70b5f927454daaa'), (47, 320, 324, 5, '8cf7a76dd4baa34297d5', 'beaf18a4f0eb91ee75ed'), (42, 46, 66, 20, '52d0c5f3dfe458c1f586', 'f2f63180cba114323684')]),
+          'B18': ('Wi-Fi retry scheduled before reading pending queue', [(41, 677, '7b0fe2d248a8e7cc0aa8'), (41, 684, '75869aaa5a4466864c54'), (41, 686, '57a8d03040b4eca7fe0b'), (41, 690, '30d1b56cc66b683cd43a')], [(41, 649, 693, 39, 'b1886dfa891fea745dfb', '131b3d672d75cff44b02'), (41, 743, 749, 7, '7a0a8751ea205248a50e', 'bfe3b58a11bbb68fd27c'), (38, 3244, 3245, 2, 'f5f1368db773adc12619', '9d2db7cf8929f6e5ea5d')]),
+          KT_PY
+      - name: Source fingerprints 2
+        shell: bash
+        run: |
+          cat >> "$RUNNER_TEMP/kt-check.py" <<'KT_PY'
+          'B19': ('Silent files can remain eligible for another scan', [(35, 143, '4e7cfb7ad3615cca5df3'), (21, 60, 'd2299d031f62303b435a'), (21, 207, '1a2946d6dc4d0a8a6e0b'), (21, 209, '33e5ddc8f584f1a3bacf')], [(35, 143, 147, 4, '4e7cfb7ad3615cca5df3', 'ad132773d6a0b2d75ffd'), (21, 56, 69, 10, 'ac9cd3ac1c07c4f4aa27', '8486a814e8004a08a301'), (21, 199, 218, 17, 'abf93bd9d6fad5ea1fce', '0a62a7c77aba56e871c2'), (1, 401, 412, 12, 'ac9c40e8545b8c92f372', 'ce8ca6cd900c0db0fbdf'), (23, 2378, 2385, 6, '55ce6638857188713a11', '0503581a2dfeb2b69bfb')]),
+          'B20': ('Download scan reads every stored track for migration', [(23, 2250, '9edfa9e5e90ecf559656'), (21, 59, '96370c76e32f44ca66c7'), (35, 146, 'e82798e1a8b5fd1d3938')], [(23, 2243, 2252, 9, '55ce6638857188713a11', 'c2074a470c182bb92527'), (23, 2378, 2385, 6, '55ce6638857188713a11', '0503581a2dfeb2b69bfb'), (25, 136, 146, 10, 'a7b57756de5447f8e500', '2759abdb580f84e860a2'), (21, 36, 61, 20, 'c420f37ceb2e06517381', '9d5b8e28cecd1e005fc6'), (21, 238, 248, 11, '95dafff1ee9073e3e02f', 'ea8aae107ea2a3b33f58'), (35, 143, 147, 4, '4e7cfb7ad3615cca5df3', 'ad132773d6a0b2d75ffd'), (14, 43, 52, 10, '622261ea29fa3c2437b6', 'e6baf76d0f2da59715bc')]),
+          'B21': ('Decoder waits for output EOS without cumulative timeout', [(21, 148, 'a3a8b33db2e661876947'), (21, 149, '14a15ae8e4eb8df91d9e'), (21, 155, 'f1387d1d0fb6b2dbf4f6'), (21, 164, 'ebc0bc37eb58a88be83e'), (21, 189, '613d1c4b9ce1ba1ac02a')], [(21, 36, 47, 12, 'c420f37ceb2e06517381', '9df8c0b76a3430701f7e'), (21, 145, 165, 19, '16c0fea9b1bd28226482', 'c4f5b3679e610541aeb0'), (21, 187, 201, 14, '3bcf46c03d142282d8ba', 'd4e45ce2b50cb903ad21'), (21, 216, 236, 17, '619e8c16d82fd0ef096e', '23012a9b188e8e50c40f')]),
+          'B22': ('Disabling normalization skips updating preanalysis plan', [(58, 10439, '0434e9b4a71607d175bd'), (58, 10456, '2c337e2168e0aa036955'), (13, 59, 'b5f3d8c1ecc2816829c9')], [(58, 8009, 8016, 7, 'f79fe6831117539580dc', '93175d3aa659685b70a6'), (58, 10431, 10460, 23, 'e2c41c4412f4b8dadd37', 'a435434a3d3892170ce5'), (13, 35, 66, 29, '4a08f0f8c59b24ccde97', 'f0f8fe51443ab8e308b0'), (13, 75, 120, 42, 'a91db458ab153bbcda20', '7d7ee6361df2545851c2')]),
+          'B23': ('Measurement accepted but store can reject positive LUFS', [(21, 273, '3e6c83edf0feee290d89'), (14, 44, '10c4c1782364687e2a61'), (13, 134, '94616c6909c2b74bb23c'), (13, 136, '7e4fe8351c22e2182278')], [(1, 401, 412, 12, 'ac9c40e8545b8c92f372', 'ce8ca6cd900c0db0fbdf'), (21, 255, 276, 22, '836bad192b32b8dd7151', 'cc8f3c6d182e62bf08c5'), (14, 41, 51, 10, '67c72d2974516fa9eeb4', 'a350faa7c55917746a4c'), (13, 69, 88, 19, 'b6f5a5558618cb65c829', '243f45961367a8ff292f'), (13, 130, 137, 7, 'cb073f0ada0d053b124c', '70a698d7706da43f7abd')]),
+          'B24': ('Foreground waveform fetch can race prefetch', [(31, 121, 'cd5ed831f18aa0a4b863'), (31, 144, '1d97ce8ee4b1974fdc88'), (31, 147, '49533e7f1cb37e636667'), (31, 175, 'ae258347995c6fb88e58')], [(58, 326, 336, 11, '68e41b9d91bbb9f5e683', '49913d002c6f7ac08f1f'), (58, 6363, 6366, 2, '8b3aac2623d4e01ae7f7', 'f31e1727bc1a3933c9d8'), (31, 117, 150, 26, '65a2c3753cb8a4856f3b', 'e69677d4f9b0150e1854'), (31, 156, 175, 17, '1f653b14b272298aa2cc', '1cda336cb6033a81ba5f'), (31, 248, 288, 30, 'c42169d29978296cc44c', '93ab0bb3d6f9375989a6')]),
+          'B25': ('Queue copied before the publish decision', [(58, 9206, '9ca59c0c5f21ba523c2d'), (46, 122, '9c2080b83cf1d1c583f4'), (46, 139, '2d554636e28200171387')], [(58, 9279, 9283, 5, '33c356ecae5445cf6eff', '63da09ca864a0dbf27ca'), (58, 9186, 9219, 34, 'b8e08933ba5d07386873', 'b2665f2e51de43140ff1'), (46, 83, 94, 12, '49485eb96d1190b3eb0b', 'eaa242a31aa80eebd9f2'), (46, 113, 141, 25, '29adcf93e00aea195849', '8f6d9e1206a3e5d33154'), (46, 210, 217, 8, 'd8fb964ee9ce8a77ba13', '4a27198cc1bcfb3678f3'), (45, 58, 73, 13, '29adcf93e00aea195849', '26377c5dd7b70c67ba8d')]),
+          'B26': ('Metadata refresh invalidates existing loudness', [(25, 128, '60387f2bc05d791c0675'), (35, 149, '1cc7c9d9a0a25aede2b6'), (21, 60, 'd2299d031f62303b435a')], [(25, 113, 143, 27, '9f1243c5756992e62b7b', '2409244249f430ab460c'), (25, 197, 226, 22, '9d3bf60969742c769221', 'a8904142af40961ac0a0'), (35, 143, 150, 6, '4e7cfb7ad3615cca5df3', 'e1b016a9dfbb543a56ab'), (21, 49, 69, 15, 'ddd568d3b8d2d10bf8f4', '13671fd511b4b1a541a7'), (21, 145, 165, 19, '16c0fea9b1bd28226482', 'c4f5b3679e610541aeb0'), (21, 204, 213, 9, 'a699e096b6f59589b779', 'a7b06656ad16a5cad018')]),
+          'K01': ('Three loudness readings per block', [(16, 157, '61b1d1bb8f4f163d0b28'), (1, 281, 'adbd986ceb5272f54395'), (1, 282, '7a74157980bcaac6a9a5'), (1, 283, 'cb5dfdd8a6407634cace')], [(5, 34, 45, 8, '60896805d48878a7058a', '7a7e48fce2b6a42cc316'), (27, 975, 978, 4, '1f2284513dbef60cc78a', 'ca4ee61c7ff295d0d843'), (16, 148, 178, 27, 'e94ef1a905c868843534', '4211cb225b2cd0eca802'), (16, 200, 207, 7, '70d96b0cecc0501900d5', 'c0bf56bb9ce25fa23c63'), (16, 262, 283, 20, '080f8cfbbdaf5e502dcc', '4e18c0d26f05e94f7a96'), (1, 273, 287, 15, 'e31625cf6fa51ea521eb', '2abfcacb66efd566df77'), (2, 710, 747, 38, '35999e889176da81980d', '52224ecc2db8c11b0904'), (2, 1184, 1221, 31, 'ee284c6e877e9d87111c', '0cd88c2fad77f707441c')]),
+          'K02': ('Two limiter stages run even in neutral mode', [(1, 268, 'd316d75296a3017eeaae'), (1, 352, '474a3db9cffb0ece1a0e')], [(27, 1983, 1989, 7, '5dfb38d75a91e5d2be04', 'e266be49006aef382441'), (16, 169, 181, 12, 'bf87de55543f0856c71e', '0e9ec3cb96e8fcc53fc6'), (15, 43, 67, 21, '53ffc04006472c5379bb', 'd08fe53df8e31214ff01'), (15, 96, 106, 11, 'e94ef1a905c868843534', '38ce70a452d2c3ce6f61'), (1, 90, 135, 40, '2fb24eb3c24755277511', '693c1b5c456b98e92fa9'), (1, 262, 270, 9, '03b533896738cc97b71b', 'ba5b3d529591604422a7'), (1, 335, 355, 20, '8ee802818edf283c8b03', '8ca5b5bd2cbfdc18d97a')]),
+          'K03': ('Inactive processors copy PCM', [(17, 69, 'efd0e7f36cb59260dbf9'), (11, 66, '04dcde5d0f98691a3af0'), (10, 52, 'efd0e7f36cb59260dbf9'), (7, 140, '803d84091239848288e8'), (8, 213, '92dbecdbebcb01cb44c1'), (9, 132, 'b91821adbccf15877d79'), (61, 311, '8e388415e59b697a5bc4')], [(27, 972, 999, 26, '7443e9059863606098a4', 'ca9abc6326203b132870'), (18, 16, 30, 13, '2bbab3adf5bce4ce7f96', '777fd2d1a327b49f8e89'), (17, 59, 81, 20, 'fca12afb7d245f60bdec', 'e12d3839d771ef27d211'), (11, 47, 68, 17, 'fca12afb7d245f60bdec', 'c3ff2d9d9a786ce5c076'), (10, 34, 54, 18, 'fca12afb7d245f60bdec', 'ae6c0bb3cd8b608e4edc'), (7, 130, 145, 10, '2a0bdb12cbecdf434663', 'beca770e8288cd9608fb'), (8, 205, 223, 15, 'fca12afb7d245f60bdec', '6ce26b45680bf068dc35'), (9, 122, 135, 13, 'fca12afb7d245f60bdec', '11fa09db09c02cb3e3d0'), (61, 306, 315, 9, '3d015b046d36bf6a578b', '2ace7185a6925e40c02c')]),
+          'K04': ('Achievement map copied for individual updates', [(58, 9447, 'addd80f407322bade6ca'), (58, 9450, 'ba0a1f4d9bb46392ec1d'), (20, 205, '19e027417ef3c77a533f'), (20, 340, 'c9e1c817e6c7ce09c99e')], [(58, 9443, 9454, 9, '1cfa9550e5528dedac36', 'ba6c2766a72a6a22dcd5'), (20, 70, 77, 8, '74cba9cdf81506c2582b', '97092d84dd0b32004513'), (20, 165, 186, 21, '689bbebd57277262334f', '1fb8c181603a346e429b'), (20, 196, 228, 28, '1d2469e73984c8c42b5d', '10d1d98a292d6a146d7b'), (20, 339, 341, 3, '346239542f1af27ae108', '2fdb8120c117141ce472')]),
+          'K05': ('Repeated position-only saves', [(58, 9280, '26f579f5eae694034b51'), (58, 9282, 'd111bd28db094b875eb9'), (58, 9218, 'cfaaaf6b8bd6aac067c4')], [(58, 9264, 9284, 15, 'eda5ce0f105e76365a1f', '7a750b21a6a22c2a9d0f'), (58, 9212, 9229, 13, 'b868b3c344a3a6334938', 'fc8737d5448574c677be'), (38, 378, 381, 4, 'da244baffdea7193535e', '5a1e2b17087f855a72ce'), (38, 2798, 2805, 7, 'a393e3390e9512aed321', '4d1aab8d4b225ba7bba6'), (38, 2860, 2868, 9, '61b754d9d4525125ab5e', '5df9473eaad366b1b1c9')]),
+          'K06': ('Progress loop rechecks transition settings and album', [(58, 9287, 'a99fc990fb4fd78ff09b'), (58, 9288, '21709661a44d2f9bf489'), (58, 9314, '7a468c549f0cc4942494'), (58, 9474, 'cb8c2c400476945d8ef9')], [(58, 9246, 9267, 18, 'ad250831545e557031fa', '7117ab883b6f36a4b953'), (58, 9285, 9328, 31, '1a4ee4875ceffcff0c69', 'f8656265fe65a17b4f23'), (58, 9353, 9364, 11, 'd10b36aa74a59bcf4a88', '7cfe513e53f368712d65'), (58, 9407, 9422, 16, '4af19f08b9e78fbdab8b', '193adf8bf2605543a1f5'), (58, 9458, 9477, 15, 'eb3ea0eee017184e41fe', '1eb997b59006ae797149'), (38, 855, 856, 2, 'a7f0661206b486858151', '5b306d9608c86926780f'), (38, 921, 931, 8, 'f795005cd0f517978ae1', 'f62c8ad31f0bbc18b65f')]),
+          'K07': ('Telemetry flush delay shorter than checkpoint spacing', [(41, 77, '831da7b6da2ea54ad4ed'), (41, 80, 'd4d6b852069a0152b277'), (41, 651, '28f19c7dcf1181e1863b')], [(38, 3215, 3218, 3, '0706a20fd023cb97b1b8', '12b14ce0c63145cf6e33'), (38, 3243, 3245, 2, 'f5f1368db773adc12619', '9d2db7cf8929f6e5ea5d'), (41, 75, 82, 6, 'bcea52e5f4c4993180b8', '29fc381945df68bd3f51'), (41, 295, 316, 19, 'a9b4d80ca29fc7b4e4e8', 'c27156685e436109d49f'), (41, 348, 363, 13, '72da25a308cf40b8a78f', '0a8b8ed12a72c71a6956'), (41, 432, 439, 8, '3b04327546632b3a61e7', 'ccf7b8946358a53e3236'), (41, 649, 666, 16, 'b1886dfa891fea745dfb', '5abac4d142d66834217f'), (41, 689, 723, 32, '52d0c5f3dfe458c1f586', '93ee76c18f10d2b20eaf')]),
+          'K08': ('Seek requests full widget update', [(28, 183, 'dbe1f53c755dd55044f4'), (28, 185, 'b5641f1a8dfa8d0e5511'), (28, 418, '4e5478551f53b79ced4f'), (69, 125, '9dfaf4e3e1fb2252eddb')], [(28, 170, 195, 26, '852fd2c31ef8bec73d29', '3d3859eeeecceeba3965'), (28, 405, 422, 12, '4860a219cbd299e447ed', '43beea4556eb0d6a21f5'), (69, 105, 144, 28, '483b57d94456ebbb2f77', '45152c224c9278e81c7f'), (69, 157, 166, 9, '482ab433a4a658f2bee4', 'c71111b021d64265a611'), (70, 152, 168, 15, '5cf88b8febeae16c8f87', '412dd77d25e0fa0a987c')]),
+          'K09': ('Widget JPEG work on track selection', [(58, 6255, 'ecb9764c060e3e2b210a'), (58, 9875, 'daa6761e77c44613cd8d'), (58, 9876, 'a91742644af5515ce89f'), (71, 23, '274f5b7503647811181e')], [(58, 6253, 6258, 6, 'b4a95c634bbd411afab5', '3267a534ed3cfe8a7276'), (58, 9869, 9878, 10, '1fa06ef4f7dc643ec956', '105ee7a59377f36506f3'), (71, 12, 32, 19, '2abc24e3a4842e9300f1', '704dba68b45c49e026d6'), (69, 169, 184, 15, '96e14386b979bdb8b4a7', '5c19acce9a29eb9632d2'), (58, 10235, 10242, 7, '4412913434c7ab2ad538', '50abb1679eeabb7d59d6'), (58, 9834, 9864, 29, 'e1ea39e2abc52915132f', 'af5c0e04ceb8d5fff3a3')]),
+          'K10': ('Independent square and tall cover lookups', [(33, 27, 'f69419e603aa3e0de4c4'), (33, 34, '8799e960a94e057d2d45'), (33, 37, 'fbab1c7759abd6d13b50'), (33, 44, '2e0200d7f6d55347c0a1')], [(38, 1712, 1719, 7, '0a46cc154ab2ddd68d4d', 'fa3b90ae4ccb2dfa2fe6'), (38, 3510, 3511, 1, '309989c48624096aedf5', '309989c48624096aedf5'), (58, 2077, 2109, 31, 'c6b6e54f59105a827408', '2075a056864afbcbf3e5'), (33, 25, 48, 23, '893fa21bdbd2c1eafdd7', '4697ac61bd15e6ce7b4e'), (34, 103, 140, 34, '45585a5cf71d1d579ad5', '2d45391d0a8fb6b333d7'), (34, 184, 190, 7, '688e637b94b7c58cc865', 'c6267465bc2d77270724'), (34, 334, 381, 40, '83b41a14cca2801e658e', 'f618762406288595c983')]),
+          'K11': ('Overlapping queue waveform schedules', [(58, 328, '09f1da5b410ffe27e3df'), (58, 329, '328cbb0c20ec4211759b'), (58, 5986, '5601d4d7b9ec4cae3aa3'), (58, 6365, '87bfd19e90b2108ec9f3')], [(58, 326, 336, 11, '68e41b9d91bbb9f5e683', '49913d002c6f7ac08f1f'), (58, 5975, 5987, 11, '985045f1c0578a8d1486', 'cdb2dc0e531b43bf4165'), (58, 6362, 6368, 3, '8b3aac2623d4e01ae7f7', '817c06e9b91bd269a050'), (31, 139, 175, 26, '18c30083e1fd06f5ce67', 'bbf0db967b6f19d17f7c'), (31, 248, 288, 30, 'c42169d29978296cc44c', '93ab0bb3d6f9375989a6')]),
+          'K12': ('DJ queue copied before active-state check', [(58, 6258, '71b897c922e9229f3f87'), (56, 468, '04ca30a4b13883211f7e')], [(58, 6253, 6259, 7, 'b4a95c634bbd411afab5', 'de50592847eac419453f'), (58, 7068, 7071, 4, 'ce7fc7587eb98ab0166d', '05932b8e4a32cc8b5e46'), (56, 461, 472, 8, 'e26f1e88dbe46ec2b7ea', '11a6348b80c12603bf21'), (38, 974, 975, 2, '3a8896aef5a90886ad8c', 'adc06f3bd5e0d03efa6f')]),
+          'K13': ('Two local track reads for selection and resolution', [(58, 6266, '8bb993ea8a2be3d70532'), (58, 9649, 'dde7b2aac3affb4ce3dc'), (58, 10081, '5ed0365d1235b279d390'), (35, 89, '43c90c6796fa863b90c6')], [(58, 6265, 6270, 5, '2501ee6ea3ff32be36f9', '22bf0817521dc3138d1b'), (58, 9647, 9652, 6, '8abdac9e80fea82fd3b1', 'fd88bb1f16425d68d64a'), (58, 6362, 6365, 2, '8b3aac2623d4e01ae7f7', 'f31e1727bc1a3933c9d8'), (58, 10073, 10094, 20, '9034291183c7644f9f77', '03e765c5f54898147e19'), (35, 89, 90, 2, '43c90c6796fa863b90c6', 'a52ef9d6862cb0e699c4')]),
+          'K14': ('Haptic beat query on track selection', [(58, 6257, '9d0295c8493a026e8c6c'), (58, 6415, 'a23220b7a2e077b20855')], [(58, 6253, 6259, 7, 'b4a95c634bbd411afab5', 'de50592847eac419453f'), (58, 6405, 6432, 25, '7e7d28db95bdfdece675', 'f461b5ba9f7e7e8e8da3'), (38, 1616, 1617, 2, '29979148185cc7070226', 'c7936fd318c874ef2d7a'), (12, 576, 580, 5, 'f705522d9765c9eca948', '9b158318d7338e157f0d'), (58, 9266, 9273, 4, '66230fa4ab6dc890ed82', 'c87d437bfd7342150af0')]),
+          'K15': ('Full queue materialization with saveQueue false', [(58, 7062, '0c4f9001d44055a4bfa5'), (58, 9237, '385840d7ad820dba2b5a'), (58, 9240, '98e26d057b110f00c7db'), (29, 11, '745e596da0660902845c')], [(58, 7052, 7063, 12, '3542f0c72abc128e234b', '90e35a89b93acdc0a032'), (58, 9217, 9243, 20, '0231f50f499d75a5ed4b', '18491b44a4cbda860654'), (38, 2281, 2282, 2, '405fa9168c0d5c8cd658', '882dbc5a40366cca3fc7'), (38, 2833, 2857, 24, 'b353f0a03bbbb7d7ad83', '75d087371410f3afdbd4'), (29, 9, 11, 3, '0b861a4489416347a135', 'd2509a8bdea5ff1cedf6')]),
+          'K16': ('Canonical and legacy playlist observers can coincide', [(54, 392, '5179c1d4a0c6f7941be7'), (54, 393, '93424710cee39db4f540'), (37, 174, '1bb4eefb342f9ea26602')], [(54, 360, 372, 12, 'd10b36aa74a59bcf4a88', '89372acfc929a439a4a6'), (54, 392, 394, 3, '5179c1d4a0c6f7941be7', '8a92e9022a508a4ac3dc'), (37, 173, 176, 4, '85db24408dfc92c17447', '7f4e055bc501f844ec1e'), (23, 1311, 1312, 1, '0813f85f27db8e7ca951', '0813f85f27db8e7ca951'), (35, 236, 237, 2, '8775fb15723dd217c630', '03cae486c764b9321592')]),
+          KT_PY
+      - name: Source fingerprints 3
+        shell: bash
+        run: |
+          cat >> "$RUNNER_TEMP/kt-check.py" <<'KT_PY'
+          'K17': ('Preference and Room flows created during composition', [(54, 186, 'b68edea2dfc368925dc3'), (52, 175, 'b68edea2dfc368925dc3'), (52, 326, '9be49e1e97824adca1ef'), (38, 3416, '5c3057bc678f9e189ae1')], [(54, 184, 189, 6, 'bf8eec9ca09863533fbf', '8b1f469018ff42a04d52'), (52, 170, 175, 6, '9fe74626f1e42115c993', '646bfa8937b6f22fddda'), (52, 324, 328, 4, '3069f08244a921eb040b', 'dd0069879351c25c8897'), (38, 870, 879, 10, 'ed256dbe885e94ee59e4', '016b3297d10f4cf60060'), (38, 3416, 3425, 10, '5c3057bc678f9e189ae1', '8e23800b0e16a22fffe8'), (38, 4052, 4062, 10, '53f349a434afe63e2c28', '61dafbfcfdf2eb1c70c5'), (23, 1303, 1310, 8, '658f4d341b32d35c5f73', '6beedcf548b6d6975ce2'), (35, 224, 225, 2, 'c968f727f5e8e410a32f', '17b19f21514923f3150b')]),
+          'K18': ('Related likers query overfetches user fields', [(54, 4012, '1fc9f8fe1826308eda25'), (30, 98, '8949ab3ee44bc20ac8f4'), (30, 147, '83ad6512db11213227b0'), (30, 179, '2c947a285b9d4a941551'), (30, 180, '973e329ef3f381aadc65'), (30, 181, '4b98db8f66a1401b77c1'), (30, 182, '3c81b5fd720c793c2e22')], [(54, 3997, 4019, 19, '8aa26a463de8bc456bbd', 'f1450e33c6abc2be47dc'), (54, 4184, 4193, 10, 'a9539bacf51d8dcdf626', '491c089bb343b46d91c2'), (30, 69, 102, 27, '0a87fed47d619261ea31', '5af30443e0910a99d371'), (30, 121, 148, 28, 'f22cd601e7ffcec55d54', '0b7c6aa965641a0b4ce1'), (30, 163, 188, 24, '4b7db715a182ed60a556', '9c02cde85766ddd2897d')]),
+          'K19': ('Map copied per batch and observed by rows', [(30, 164, '898acfe1ca3710e26536'), (30, 187, '99305348004b58446eb6'), (54, 4012, '1fc9f8fe1826308eda25')], [(30, 16, 25, 9, '051358c0a68cfcd40631', '7f0a13536ec88d41c732'), (30, 49, 55, 7, '39a9538016c2ad8e0086', '503dd9ad836e2e772063'), (30, 163, 198, 33, '4b7db715a182ed60a556', '3859a1c6cc4319a3f69f'), (54, 4007, 4018, 10, '30ea31e5e0500fd2860a', 'e0d04f73fb61002d4d9d')]),
+          'K20': ('Whole queue rebuilt on playlist selection', [(54, 3219, '44a974b6f01f73cd5efe'), (58, 5952, '58747a2ca3d85101630e'), (58, 5953, '167a321aee75a2d8fcdd'), (58, 5985, 'f5d92556ee23e58cd367')], [(54, 3162, 3177, 16, '80f25e05770aa1994088', 'b0beafaa34fd70dc8455'), (54, 3211, 3225, 15, '80f25e05770aa1994088', 'a057322e9fa425aa2e5f'), (58, 5943, 5959, 15, 'cf776694374f73d2ec86', '636cd9147a360ff12a81'), (58, 5975, 5987, 11, '985045f1c0578a8d1486', 'cdb2dc0e531b43bf4165'), (58, 709, 712, 4, '4b263ff6adaa29565da8', 'a53d8e4142a47dbbc749'), (22, 193, 196, 3, 'c6c4209aa376fec145be', '1965e6a15b49ba045b32')]),
+          'K21': ('Filter rescans playlist as query changes', [(54, 780, '90825f3d74caac45d289'), (54, 788, '551873fc652102ade40c'), (54, 789, '76547f8c379a7f6c3c87'), (54, 2943, '955c1ea8eb19e767468b')], [(54, 780, 808, 27, '90825f3d74caac45d289', 'dd77ce781438fe655f47'), (54, 2940, 2946, 7, 'abfa59370983ca52fbab', '63a3388df6ba0fb7f264')]),
+          'K22': ('Library load eagerly fetches upload pages', [(53, 878, 'dae700dc5439002d4062'), (53, 881, 'ffbf790ce651bdd83a2a'), (53, 885, '354671ddf10b44d041ff'), (53, 900, '8e3c917334ec870891c9')], [(52, 234, 242, 9, 'bece5f722e44cc87daa3', '25bac807f2197d20d6b8'), (53, 287, 297, 11, 'b19bad78a14a4b69552f', 'e47c3d0703bde49b59a0'), (53, 801, 844, 40, '591f571f504ba69400a7', '338be223594de9b692d3'), (53, 855, 906, 51, '794532b150d77a98f317', '9d95d3a1091cb1694661'), (53, 1035, 1047, 13, '49fb4b6136127f9357d9', '58f13451a8fe18f79b28')]),
+          'P01': ('Overlapping loudness windows rescan samples', [(16, 157, '61b1d1bb8f4f163d0b28'), (1, 281, 'adbd986ceb5272f54395'), (1, 282, '7a74157980bcaac6a9a5'), (2, 720, 'ecd94bf861f2e6efd824'), (2, 731, '8563c7b66606552351b2')], [(16, 154, 178, 21, 'd10b36aa74a59bcf4a88', '1d2fb0c75a03866c3b29'), (1, 273, 287, 15, 'e31625cf6fa51ea521eb', '2abfcacb66efd566df77'), (2, 708, 755, 46, '6cb1098200441bdefa1e', '784cf1eed43122870fec'), (2, 1184, 1231, 39, 'ee284c6e877e9d87111c', 'e9dbedde56ef06a10920')]),
+          'P02': ('Live measurement with a known track and disabled gain', [(16, 80, 'ed699d0ceef7b4648d6e'), (16, 175, 'e1df930530d4473d2327'), (16, 201, '47e805adb43c988912c2')], [(21, 237, 247, 11, '27ed2ef913a52327f9f9', '06789c2ffaac4b1071fd'), (14, 21, 24, 3, 'a898614f667fa36ac010', '9a9d0f7d92ca54604aed'), (14, 43, 52, 10, '622261ea29fa3c2437b6', 'e6baf76d0f2da59715bc'), (16, 75, 84, 10, '4e61907be5be3acd7217', '3525590c51c9ca1153b7'), (16, 154, 183, 25, 'd10b36aa74a59bcf4a88', '342de69e6fd5a4e10c96'), (16, 200, 217, 14, '70d96b0cecc0501900d5', 'e6f2193ca5f3212c6bb2'), (16, 262, 283, 20, '080f8cfbbdaf5e502dcc', '4e18c0d26f05e94f7a96')]),
+          'P03': ('Network wake mode with a local playback path', [(27, 1042, 'a39bca87d4dc50d5bcd2'), (58, 10081, '5ed0365d1235b279d390')], [(27, 797, 824, 24, '486913346630f5588d0d', '6e7ca48159ff1237279b'), (27, 1034, 1051, 17, 'e6104e9c63a674bb005a', 'afd4fb6b039c04950037'), (58, 10079, 10094, 16, '03d9aba6351173e5f8c4', '2170224c3231c0ab1e75'), (0, 25, 28, 4, '0ce7669ccc0b328d396c', '18d0b08cf9f7ae264b62'), (73, 13, 15, 3, 'b2109614f84b17d8b1ad', '69db1499325eb76f2498')]),
+          'P04': ('Neutral PCM round trip changes samples', [(1, 141, '7729acdf84f8317d253f'), (1, 251, '8dd9150a49350969790f'), (1, 269, 'dd9fd6ed17322167608d'), (1, 349, '8dd9150a49350969790f'), (1, 353, 'dd9fd6ed17322167608d')], [(27, 975, 990, 16, '1f2284513dbef60cc78a', 'e427660fcb51c7d4d63b'), (27, 1983, 1989, 7, '5dfb38d75a91e5d2be04', 'e266be49006aef382441'), (1, 31, 33, 3, 'b9f1f959907f20db419b', '2d4c5e351003c8cc307d'), (1, 118, 142, 22, '4c82826a3af295ec97ee', '6726254c5f7ffb3c8932'), (1, 247, 270, 22, '6b1ad2c04bb0087e5b40', 'ad7d9b9873025b859359'), (1, 345, 354, 10, '6b1ad2c04bb0087e5b40', '0bfeccd684d92e6d4033')]),
+          'P05': ('Integrated histogram rescanned between updates', [(2, 759, '59922470560ab551b44c'), (2, 1070, '66f91da7cdb17e66a473'), (2, 1128, '8bd960fa0d63e8b9eba7')], [(1, 167, 170, 4, '14d770ec6dac8a67f910', '8eb52fa14b2577b30009'), (2, 507, 510, 4, '6bb694babd83fb9178c5', '3a990bbb86f34192b92b'), (2, 757, 760, 4, '02b3a10182451fd5d1d4', 'ca8a6c34bb821e374170'), (2, 986, 999, 14, 'c055c75ff3cf5c353ca4', '46c43b4aec92abe4f550'), (2, 1030, 1037, 8, '292140cf1138e1665079', '3b3a240e365bb8532eef'), (2, 1063, 1075, 12, 'fbd43fe8fda44255d6f4', '3d5bc5056a19216582bf'), (2, 1099, 1132, 32, '0f3872d71d2c17f2667b', 'e473d632df3aed71d00d')]),
+          'P06': ('Identity USB format still copies the buffer', [(19, 47, '01bcc84096d901831672'), (19, 58, '61e8deb70a6ba9bb1218'), (19, 60, '8e388415e59b697a5bc4')], [(27, 972, 978, 6, '7443e9059863606098a4', 'e03527274540bdda8673'), (27, 993, 999, 7, '27b0849d7b659ae252e3', '39df254f8241554b9d57'), (18, 16, 30, 13, '2bbab3adf5bce4ce7f96', '777fd2d1a327b49f8e89'), (19, 29, 63, 31, '53ffc04006472c5379bb', '77b458d869ecb2928775')]),
+          'P07': ('Incremental loudness saves for the same key', [(16, 265, 'e545935396176fa250cb'), (16, 280, '9579c73df14b72d3d60c'), (14, 48, '33de216c6f1d034f6ceb'), (14, 51, '4ea49a533307ff166c0b')], [(16, 169, 184, 13, 'bf87de55543f0856c71e', '4d9b87877e495d468b31'), (16, 262, 283, 20, '080f8cfbbdaf5e502dcc', '4e18c0d26f05e94f7a96'), (14, 26, 52, 23, '80d327e968f8e92c8923', 'b0a2185e0119db8d1ed5'), (14, 68, 75, 7, '6202a548941c83484cf8', '249b45102324b1392f84')]),
+          'P08': ('Stereo loop visits every effect slot', [(63, 76, '0f2a4d07c590bf57d8bf'), (63, 78, '75fd52273af931e465af'), (63, 80, '53a61a9269cade5bf848')], [(27, 978, 990, 13, 'af48b403411b61483d1b', '707853b973dfcfe4ce6d'), (62, 117, 128, 11, '5ea8277ea1515db4dcff', 'bf3069c1e150b3692392'), (62, 283, 288, 6, 'ed3c26125fa0c5a3b5b0', '5c4d8e33366cedb5bb8b'), (63, 39, 52, 12, '53ffc04006472c5379bb', 'a924c8178aed61b6628c'), (63, 72, 88, 14, '2e47e21f4e5b0c7fde2a', '5136ffb85af7fdccd674'), (60, 25, 39, 9, 'a56bf087ca519cf5bb94', 'ce2ad17280ca32758ffe')]),
+          'P09': ('Configuration and flush can both clear delay state', [(63, 42, 'ae5a1fb3fdc2bdf40094'), (63, 151, '48c06706516d3332c669'), (60, 2634, 'e2b9ea8f8f5a72e15a59'), (60, 3816, '4707dbf268e77278b0e9'), (60, 3941, '9a2d51c3bacbef6ec79a')], [(63, 39, 47, 8, '53ffc04006472c5379bb', '398a8f085f55fe15db0b'), (63, 132, 152, 19, '5e09358682f1bb070496', 'e87ad2f47683ce2f69ce'), (60, 44, 49, 5, 'a11f1c2c7eebcdc5b20f', 'ff497517ede61d1f3056'), (60, 2606, 2612, 6, 'bf8a43e5d7ea76c46efa', '84c8808c729502544f89'), (60, 2633, 2658, 24, 'e4bd1208fce0b8deb58d', '741cfe14d607db539beb'), (60, 3790, 3796, 6, 'bf8a43e5d7ea76c46efa', 'f45b1fb80068d49b4936'), (60, 3815, 3837, 21, 'e4bd1208fce0b8deb58d', '37c29ac250f982a1f7d1'), (60, 3909, 3922, 12, '6a6009f8270742ec3cca', 'b7822670b340cfa55bba'), (60, 3940, 3958, 17, 'e4bd1208fce0b8deb58d', '14f1f452f0945c70fecd')]),
+          'P10': ('Meter setup repeats allocation and histogram initialization', [(16, 84, '69ba0aa2b1fe93bf4261'), (1, 168, '93fe35efe2e20e6f38f7'), (2, 504, 'a20b066bc19158285a34'), (2, 517, '66f91da7cdb17e66a473'), (2, 521, '8537531f7140a756030a')], [(27, 1011, 1019, 9, 'abfa59370983ca52fbab', '1699341bf33303e94fb3'), (16, 75, 85, 11, '4e61907be5be3acd7217', 'dec8cb41d2268701073c'), (1, 167, 170, 4, '14d770ec6dac8a67f910', '8eb52fa14b2577b30009'), (1, 216, 225, 10, 'e8382a3981b67286f7bd', '1c18a916c5013aff3413'), (3, 82, 95, 14, 'fe41cb034e1a1b0840f8', '62950cfe1cd3fd2967b4'), (2, 344, 369, 23, '1ab971e89ce5d4dd8c60', 'e59774987e9281cdaa14'), (2, 504, 525, 20, 'a20b066bc19158285a34', '9f171b3f54f545f8a681'), (2, 645, 654, 10, '7e12cbdc4f7741291fab', '1da52a9574aa2328cba3')]),
+          'A01': ('Preload can capture previous ID during automatic advance', [(58, 1822, 'c18e8f68f6296e0f8141'), (58, 1862, '4bb93ad475a236c968d7'), (58, 10466, 'd89c4d7bdfab46aa5092'), (58, 10536, '4fbf137bebf855f958e4')], [(58, 353, 355, 3, 'ba5ec51d07a4ac0e9516', '0c32afee5caef999d9f0'), (58, 1806, 1824, 19, 'b64d0f2d5eea06cee0cb', 'a21c91a4c0e56c3fbff3'), (58, 10391, 10398, 8, '86fff022729667471a73', 'fc0a18451dd172d40840'), (58, 1845, 1865, 16, '8ce620bc0317a94c8713', 'd50b80b312ae6dcb4550'), (58, 10461, 10469, 7, '3453b9b80fb5687abbd4', '0039d31c40e239046486'), (58, 10510, 10541, 31, '1b7421716ff382afeedb', '9c4b4bfd469a4690501f'), (27, 709, 710, 1, '98369f830139f4e85ab0', '98369f830139f4e85ab0'), (27, 1192, 1199, 7, 'cdfafc070cd68ff368cc', '890889053c6e6e64095e')]),
+          'A02': ('Paused restore still prepares media', [(58, 9716, '5e516fcedec77280c525'), (58, 10227, '1e1851373bb539b290f2'), (58, 10242, 'c18e8f68f6296e0f8141')], [(38, 2281, 2282, 2, '405fa9168c0d5c8cd658', '882dbc5a40366cca3fc7'), (58, 2448, 2451, 4, '3ab50bbdb7cdfd34ff85', '0927188233c3d9d39530'), (58, 9681, 9717, 36, '7864d7ae2eac4147e853', 'e3407c0774f157f3f983'), (58, 10101, 10113, 13, 'c7e87623c60acb236b56', '9b0404b41245e51bc5e7'), (58, 10222, 10242, 20, '87377b97c3915050be8f', 'cbd8dc9b10852ce31f43'), (58, 10461, 10480, 17, '3453b9b80fb5687abbd4', '24dace1feec2ab629dfb')]),
+          'A03': ('Next-track metadata request precedes local lookup', [(58, 10478, 'f64db90160dcbe645833'), (58, 10480, '3a9005a0ded57835331a'), (58, 10495, 'a91204630a23e2462f86')], [(58, 6265, 6283, 17, '2501ee6ea3ff32be36f9', '62edf32f1ac0030b6f1a'), (58, 9894, 9909, 15, '34b34313acdbab2e905b', '6d7497107bd890072390'), (58, 10468, 10505, 36, '2ee90bc95948eecd63c6', 'a0bc03420a4dc2e89c6e'), (58, 10525, 10541, 17, '1ddbb5fcc7321c38b356', '5ef3916f657448bf0f1f')]),
+          'A04': ('Selection and track callback can restart lyrics', [(58, 6333, 'c29391f9c7726a226231'), (27, 1197, 'b36d70116b7cb5cf8444'), (58, 2338, 'a60a643aa4b6f178f376'), (58, 2380, 'c29391f9c7726a226231'), (58, 3383, '415d1e4a5284d94d2a1b')], [(58, 6329, 6335, 7, '3652b15c4f8075d66458', 'd784c4be2e9cd9689389'), (58, 6362, 6366, 2, '8b3aac2623d4e01ae7f7', 'f31e1727bc1a3933c9d8'), (58, 10222, 10235, 14, '87377b97c3915050be8f', 'dc18fd503a338cc66e9b'), (27, 1150, 1167, 16, '72c4844fd9391a969a52', '2840e0b67fbb7f02271b'), (27, 1192, 1199, 7, 'cdfafc070cd68ff368cc', '890889053c6e6e64095e'), (58, 2338, 2381, 37, 'a60a643aa4b6f178f376', '4b08d52eae9a8e6493d1'), (58, 3378, 3418, 39, '24facd68537a110e3ee1', '565841e061ec4394a726')]),
+          'A05': ('Unfiltered membership merge after downloaded-only filter', [(54, 1145, '39d7bada14e520b2570d'), (54, 1859, '167296fb39a37dd410b9'), (54, 1867, '644cb35690c7b05030b8'), (54, 1868, 'ffa4bfb2b2f9074eac78')], [(54, 237, 238, 2, '3d39c0dae9e157a62e02', '49538b9ee00eb72b8ef1'), (54, 1130, 1150, 18, '995fde875060ddc26422', 'eb35432e9d4591b30cbf'), (54, 1852, 1870, 16, '5ac43daa12860f785905', 'e009a5b9bf664edbc6af'), (54, 1896, 1904, 9, '2397986e1f677148468b', 'a267ec828ce45a18f206'), (54, 3211, 3225, 15, '80f25e05770aa1994088', 'a057322e9fa425aa2e5f'), (35, 320, 326, 7, '3c125d085161540c24af', 'f7339e9b7699829ab5f2')]),
+          'A06': ('Unchanged playlist can still trigger database update', [(54, 1752, '991114de9e8ca7cbd1cb'), (54, 1753, '051d20fbab127d705b70'), (54, 1754, '67b32217863387a7882e'), (35, 165, '320ea151b6aaad3fe47f')], [(54, 967, 976, 7, '8aabdafda2ed29111102', '6492fd8c7d81df0ef77f'), (54, 1657, 1665, 9, '03d9aba6351173e5f8c4', '2d5c60b1aabe315b2505'), (54, 1742, 1763, 22, 'c452d8ba41bde64d3a96', '888f1f157e4f1f724408'), (54, 1896, 1903, 8, '2397986e1f677148468b', 'b12156248b6aa87f66dd'), (40, 499, 529, 31, '15b33f3b511e3ee26abf', '2837782ddde917f692f8'), (35, 165, 166, 2, '320ea151b6aaad3fe47f', '20557fb1ba868d000f69'), (53, 422, 430, 9, 'f0d37c84560318974dc7', 'cadaf0910753ebe599eb')]),
+          'A07': ('Next social batch cancels job owning dispatched IDs', [(30, 89, '0a3d00dc9c6d273cdba1'), (30, 92, '20134e2b4a442fe67e2e'), (30, 101, 'e2b0741a8af8066485d9')], [(54, 4012, 4019, 7, '1fc9f8fe1826308eda25', 'c81922f0bb928235eff7'), (30, 69, 102, 27, '0a87fed47d619261ea31', '5af30443e0910a99d371'), (30, 160, 167, 6, 'ba5ec51d07a4ac0e9516', 'a65a9311f681412626dd'), (30, 193, 203, 9, '6520286da853ffa46bc7', '9e8ce87abd0c36bc9e97')]),
+          'A08': ('Liked-by list can consume 51 pages up front', [(54, 1089, '493e162acd9bb7fc2808'), (54, 1094, '6f0cc15f4e5cb8b2568a'), (54, 1096, '3ca027134cc7637ee929')], [(50, 2606, 2631, 25, 'e156be6f0ce8cc1ef59c', 'e7e09863bf492f7a7e03'), (51, 2444, 2461, 17, 'e84be92dd1f5471b1feb', '2630e90564133b4e5016'), (51, 2500, 2503, 4, '1cbd5beb3c79c6704eec', 'd0d7809ffef7ae71099c'), (54, 959, 976, 14, '2479e6a3ee35e7418208', 'eafe86c98a0e45c2dd45'), (54, 1080, 1105, 24, 'deacff36351adee770ee', '2974bab3ce821e3fdcbc'), (54, 1896, 1904, 9, '2397986e1f677148468b', 'a267ec828ce45a18f206')]),
+          KT_PY
+      - name: Source fingerprints 4
+        shell: bash
+        run: |
+          cat >> "$RUNNER_TEMP/kt-check.py" <<'KT_PY'
+          'A09': ('Nested library load launched outside parent job', [(53, 828, '14cef70f96ae66243a2d'), (53, 843, '83aae94b934acb8abfe4'), (53, 855, '794532b150d77a98f317'), (53, 857, 'f0d37c84560318974dc7')], [(53, 356, 376, 19, 'f0d37c84560318974dc7', 'dda3d88f1b9282d6269f'), (53, 801, 844, 40, '591f571f504ba69400a7', '338be223594de9b692d3'), (53, 855, 902, 48, '794532b150d77a98f317', '257dcc5ea0c64bca4597'), (53, 1034, 1055, 21, '49fb4b6136127f9357d9', '2a3b664bda5250d2a302')]),
+          'A10': ('Tracks tab loads contexts immediately', [(49, 31, 'e66ac532f776c625235a'), (49, 80, '90db8abf9f73c8d37eb1'), (49, 81, '462a1db68f994fe0ad61')], [(49, 31, 38, 6, 'e66ac532f776c625235a', 'b23d82248d2ef7bec8ee'), (49, 71, 85, 14, 'b19bad78a14a4b69552f', '66e1a7b738ba85666753'), (49, 324, 337, 14, '618f4c9b3dfc3a83feef', '0d6ecd81a5e69d51b6d5'), (49, 401, 416, 14, 'd820a18b9c47a5650364', '726dbbebaae9d33b0ea4'), (48, 266, 286, 19, '895bc4f642edab609514', '16e6fc16c0f1845547ca')]),
+          'A11': ('Singleton calls to batch playlist endpoint', [(49, 524, '167887f720ef7f1392ee'), (49, 623, '167887f720ef7f1392ee'), (40, 636, 'de780615f5d74a1444f8')], [(49, 402, 415, 12, '3799748fe15cc31e9b18', 'bd539b31ca8a704b09d7'), (49, 484, 492, 8, '2aa383dbd4649d44f1b6', 'fdb2b0eb2d502541ca0c'), (49, 519, 527, 9, '57cdf998f799031e9882', '35f986b479967b5d9a5c'), (49, 617, 629, 12, 'ba5ec51d07a4ac0e9516', '4ac4e5975f633fdee26c'), (40, 628, 650, 23, 'd572e11f57fc390e0ac9', 'cdd0afbf16627b8b0aeb'), (40, 885, 890, 6, '81175ab008818216d2e9', 'e4e52299b4a74775503c')]),
+          'A12': ('Replace semantics can lose the newest listen', [(49, 173, '36ee509fa4b6cabdef70'), (49, 179, '2fb10712303e191f8ded'), (49, 184, '1af934ef84d73e732f46'), (35, 300, 'fe780e9391e36aa5530b'), (35, 301, '8db291a16095253839f4')], [(36, 64, 76, 13, '45282eec17335f71fb87', '7d6589bb446e2eee4f06'), (49, 132, 155, 22, '70c85762d4c606d4c02e', 'bc6e88f355a28d2a5c1e'), (49, 162, 186, 23, '92938651bbeb8c217c37', '0b61cbf454bd35948835'), (49, 274, 300, 24, 'd71671d5f8025cf7a971', '0d8cf6a8b8bec6fdb9fb'), (24, 215, 221, 6, '229e229bb799dc7ec464', '6ab098acfdf6673b49c9'), (35, 296, 304, 6, 'fe780e9391e36aa5530b', '6a1df4bd8eb066bee7db')]),
+          'A13': ('Duplicate-only history page stops pagination', [(49, 302, '8c89def220626e0d00a6'), (49, 303, '6b6d369ab1e0006ed288'), (49, 494, '8c89def220626e0d00a6'), (49, 495, 'a959bfa6c981575ba7f1')], [(48, 90, 118, 26, 'd96c30eb01df1dd20ea0', '725f1ae10ae713351a63'), (49, 241, 267, 23, '1e209559800631c261c1', '4ac65ced73d7b5340fda'), (49, 293, 308, 14, '03d9aba6351173e5f8c4', '128f48db84fda2cf63d7'), (49, 471, 499, 24, 'd56aaafbc88ed698fe56', 'e4b6573393decd5c59e2')]),
+          'A14': ('Recent history sorted without timestamp index', [(36, 64, '45282eec17335f71fb87'), (36, 66, 'f0da72dddab38617b948'), (35, 303, '03387aa7d389c810c6b4')], [(36, 64, 76, 13, '45282eec17335f71fb87', '7d6589bb446e2eee4f06'), (35, 296, 304, 6, 'fe780e9391e36aa5530b', '6a1df4bd8eb066bee7db'), (24, 80, 104, 20, '51a08602c42d30793029', 'f89c2a2bc58b0066610c'), (24, 219, 221, 3, '7b092ab8e5c099cb578e', 'c24a63add0e9bec3a32d'), (50, 173, 175, 3, 'd7bf9aafb4d6ebf38409', 'f6e1ba2e429ec0f43d94'), (50, 821, 832, 11, 'ff87e0c3dc5b64d27952', 'b0a05addf5ece3d3e9f3'), (50, 946, 954, 9, 'b9955a2951c3be86ac2d', 'e0b338a022377279c9be')]),
+          'A15': ('Repeated reverse membership lookups', [(36, 48, 'c8df39253dbfbb19b121'), (35, 251, '3a325f2255f51c18e7e2'), (23, 1557, '38382ec1d542f2962dbc'), (23, 1558, 'ea74a6138123b0cf981d')], [(36, 48, 53, 6, 'c8df39253dbfbb19b121', 'c1dd72d314ca6012666c'), (35, 217, 222, 6, '3c125d085161540c24af', '3339fb8c4e7da82ac9b8'), (35, 251, 252, 2, '3a325f2255f51c18e7e2', '4bc1d6d286cb894e212c'), (23, 1546, 1568, 21, 'f9acc14eaccbf4adaf98', '7187d488a3c12a321c55'), (23, 1604, 1629, 23, '6148fa732c562ac31474', '299996f06a1721efe1c5')]),
+          'A16': ('Downloaded-playlist discovery expands join then deduplicates', [(35, 209, '51db747a973b11d1a4c8'), (35, 210, 'abdb6712a38fe1c5e507'), (35, 211, '431592ba2303cf099ca2')], [(35, 208, 215, 8, '3c125d085161540c24af', '2142aac18f4c76fcc10d'), (36, 33, 53, 20, '218aa4f0a4fe1251aec9', 'd7edba100b811a362982'), (51, 1229, 1242, 14, 'fde6d774c2050559e362', 'c24f3412d04c5d91f922'), (51, 2137, 2146, 8, '12198e3ebcd060dccc4e', '5a1eaccf5ffe62aa5eca')]),
+          'A17': ('Two startup calls for search landing categories', [(51, 411, '5aa93e1ccc0bb00aa99e'), (51, 475, '2f714625e5394d5514db'), (51, 2130, '2f714625e5394d5514db')], [(51, 404, 420, 16, '11a566ae10dd37fd4993', 'e10586a1944d7f682579'), (51, 474, 491, 17, '7b098a61ea36f75b205f', '588da5d1914b67e62419'), (51, 2114, 2134, 20, '2937edeeeba97116c1f4', 'e9bc4e70914919dbecbc')]),
+          'A18': ('Repeated history collections on Home', [(51, 2249, '9b04665258c18c6f3dbd'), (51, 2298, 'f52846af1f27ea896912'), (51, 2869, '99350533a085d49b50fe')], [(51, 493, 499, 7, 'f0d37c84560318974dc7', '96f98dc3c50aba32b40e'), (51, 2247, 2253, 6, '26f7de00d9c113e3b935', 'c7c763514e891af98dbd'), (51, 2295, 2303, 7, '72996e599b752550bb0e', 'a60720d62e8d9ad41137'), (51, 2742, 2755, 10, '32fe6b1551e440c2cbb6', '4637fdadea68b0416420'), (51, 2823, 2831, 7, '1977b5f28a23988b847e', 'ccec547fe00264c588f4'), (51, 2867, 2877, 10, '37a825ab946fa4c43958', '354d5956d458eeaf31f1'), (51, 3174, 3186, 12, '2f33f7044ed279433f63', '8d185764cd1602b73898'), (24, 219, 221, 3, '7b092ab8e5c099cb578e', 'c24a63add0e9bec3a32d'), (35, 303, 304, 2, '03387aa7d389c810c6b4', '90f92c623cf862de642d')]),
+          'A19': ('Search dismissal can leave delayed query alive', [(51, 561, '212f0d249815d011ff37'), (51, 562, 'a43232f84cc748bd91fb'), (51, 844, '7103bfddee2692518afa'), (51, 851, 'cd328b72958694bede4b'), (47, 776, '758301ab9dc61ef33e92')], [(51, 293, 296, 3, 'f3775af92b963330a17c', '58e6c6e91be17f99e454'), (51, 528, 532, 4, '16ea6d6124a1f3477bf0', '20149104903ea12eea44'), (51, 557, 565, 9, 'cb26bc3224593b6fb1f1', 'd2fe1cc4b560b2399b8a'), (51, 844, 852, 9, '7103bfddee2692518afa', 'a4ef7231fbf0f7bef1f4'), (51, 1002, 1017, 16, '4153b606500a981ee035', 'b680bda85c7927273fa5'), (51, 1020, 1047, 28, 'a2842de9212617cfe08f', '9d310722de52b53eb10a'), (51, 1571, 1587, 16, '8ef3d38767ef8f07ddb4', '290f8973307929a765a3'), (47, 771, 779, 9, 'd10b36aa74a59bcf4a88', '2a20136fe961e5581660')]),
+          'A20': ('Other catalog success can trigger offline fallback', [(51, 891, '7b8e9e6abd8857fa349e'), (51, 1038, 'a93e43ee7d94c0f3ae8b'), (51, 1045, '1ae9636fcb98b4b08e6a'), (51, 1046, 'f83c5d1c125c4f5350a2'), (51, 1122, '168381fdc3cd8ee9723b')], [(51, 889, 897, 9, '34f340105271137f2877', '88e0476159382ec168b8'), (51, 1035, 1047, 13, '03d9aba6351173e5f8c4', '217b3ed65233450d3f0c'), (51, 1114, 1128, 12, '18af0e4562306c019577', '285486659fe5f9ca95e4'), (51, 1144, 1169, 21, 'b24a4cd6971639ce7777', '02647f0540dd9ac1a513'), (51, 1229, 1238, 10, 'fde6d774c2050559e362', 'e14ff09987320cb5f5ee'), (51, 1260, 1282, 22, '7864d7ae2eac4147e853', '42188cdf6d613c84b4fd'), (51, 1288, 1301, 14, 'fb2131b41e6af411804b', '8a16960f3952d83c3f1e'), (51, 1545, 1548, 4, '7864d7ae2eac4147e853', 'a29db528a47564b9e8de')]),
+          }
+          NATIVE={'app/src/main/cpp/KittyTuneAudioDSP.cpp': '422d90ac2cb4f94d670592757fde1bea0bd52910990343bd633eb28775385513', 'app/src/main/cpp/ebur128/ebur128.c': 'c2fc562f1088cacab4d21250b6e04996ef36c7694ea901e08cc4d64eb542b78d', 'app/src/main/cpp/ebur128/ebur128.h': 'a988fa03828bcdd6258e6c52300d709a58727272a9ce6cd3fbf351f090517111'}
+          KT_PY
+      - name: Native fixtures 1
+        shell: bash
+        run: |
+          cat >> "$RUNNER_TEMP/kt-check.py" <<'KT_PY'
+          DAILY=r"""set -eu
+          src="$PWD/app/src/main/cpp"
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          cd "$work"
+          mkdir -p android
+          cat > jni.h <<'END_FILE'
+          #include <stdint.h>
+          #include <string.h>
+          #define JNIEXPORT
+          #define JNICALL
+          using jint=int;using jlong=int64_t;using jboolean=bool;using jfloat=float;using jfloatArray=float*;using jobject=void*;using jclass=void*;
+          struct JNIEnv { void* GetDirectBufferAddress(void* p){return p;} void SetFloatArrayRegion(float*a,int offs,int n,float*b){memcpy(a+offs,b,n*sizeof(float));} };
+          END_FILE
+          cat > android/log.h <<'END_FILE'
+          #define __android_log_print(...) ((void)0)
+          END_FILE
+          cat > main.cpp <<'END_FILE'
+          #include <ctime>
+          #include <cstdio>
+          #include <vector>
+          #include <algorithm>
+          #include <random>
+          #include "audio.cpp"
+          #define TN(x) Java_com_alananasss_kittytune_audio_normalization_TrackNormalizerProcessor_native##x
+          #define SL(x) Java_com_alananasss_kittytune_audio_normalization_SafetyLimiterProcessor_native##x
+          long long cpu(){timespec t;clock_gettime(CLOCK_THREAD_CPUTIME_ID,&t);return 1000000000LL*t.tv_sec+t.tv_nsec;}
+          volatile float observed=0;
+          int main(){
+           JNIEnv e; int rate=48000,frames=rate*30;std::mt19937 rnd(34);
+           std::vector<short> input(2*frames),output(2*frames),tmp(8192),ref;
+           for(auto& x: input)x=(int)(rnd()%20001)-10000;
+           for(int block:{480,960,1920}){
+           for(int pass=-1;pass<5;pass++){
+           for(int k=0;k<4;k++){
+           int m=pass==-1?k:(k+pass)%4;
+           auto n=TN(Create)(&e,0,2,rate);auto l=SL(Create)(&e,0,2,rate);
+           float st[5]={};long long start=cpu();
+           for(int i=0;i<frames;i+=block){
+           if(m==0 || (m==1 && i%rate==0)){TN(GetStats)(&e,0,n,st);observed=st[0]+st[1]+st[2];}
+           TN(Process)(&e,0,n,input.data()+i*2,tmp.data(),block,0,m<2,1.0,1.0,false);
+           if(m==3)std::copy_n(tmp.data(),2*block,output.data()+2*i);
+           else SL(Process)(&e,0,l,tmp.data(),output.data()+2*i,block,0,false);
+           }
+           auto cost=cpu()-start;
+           if(m<2)TN(GetStats)(&e,0,n,st);
+           if(m==0 && pass==-1)ref=output;
+           if(m!=3 && ref!=output)return 2;
+           if(pass>=0)printf("%d %d %d %.4f %.6f\n",block,pass,m,cost/1e6,st[2]);
+           TN(Destroy)(&e,0,n);SL(Destroy)(&e,0,l);
+           }
+           }
+           }
+          }
+          END_FILE
+          head -n 355 "$src/KittyTuneAudioDSP.cpp" > audio.cpp
+          echo '}' >> audio.cpp
+          gcc -O2 -c "$src/ebur128/ebur128.c" -o ebur128.o
+          g++ -O2 -I. -I"$src/ebur128" main.cpp ebur128.o -lm -o run
+          ./run > result
+          python3 - <<'MED'
+          from statistics import median
+          rows=[line.split() for line in open("result")]
+          assert len(rows)==60
+          for b in (480,960,1920):
+              print(b, [median(float(r[3]) for r in rows if int(r[0])==b and int(r[2])==m) for m in range(4)])
+          MED
+          """
+          DEEP=r"""set -eu
+          p="$PWD/app/src/main/cpp"
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          cd "$work"
+          mkdir -p src deep/android
+          cp "$p/ebur128/ebur128.c" "$p/ebur128/ebur128.h" src/
+          head -n 355 "$p/KittyTuneAudioDSP.cpp" > deep/audio.cpp
+          echo '}' >> deep/audio.cpp
+          cd deep
+          cat > jni.h <<'END_FILE'
+          #include <stdint.h>
+          #include <string.h>
+          #define JNIEXPORT
+          #define JNICALL
+          using jint=int;using jlong=int64_t;using jboolean=bool;using jfloat=float;using jfloatArray=float*;using jobject=void*;using jclass=void*;
+          struct JNIEnv { void* GetDirectBufferAddress(void* p){return p;} void SetFloatArrayRegion(float*a,int offs,int n,float*b){memcpy(a+offs,b,n*sizeof(float));} };
+          END_FILE
+          cat > android/log.h <<'END_FILE'
+          #define __android_log_print(...) ((void)0)
+          END_FILE
+          cat > experiment.c <<'END_FILE'
+          #include "../src/ebur128.c"
+          #include <assert.h>
+          #include <string.h>
+          /* Only for one 48 kHz stereo stream, 960 frames per block. */
+          static double tiles[150],last_global;
+          static size_t done,hits;
+          static int err;
+          void begin_test(void) { done=0; hits=0; memset(tiles,0,sizeof tiles); }
+          size_t hit_count(void){return hits;}
+          void advance_test(ebur128_state* st) {
+              assert(st->channels==2 && st->d->audio_data_frames==144000);
+              const double *v=st->d->audio_data+1920*(done%150);
+              double s=0;
+              for(int i=0;i<1920;i++)s+=v[i]*v[i];
+              tiles[done%150]=s;
+              done++;
+          }
+          static double energy_last(size_t n) {
+              double sum=0;
+              for(size_t j=0;j<n;j++)sum+=tiles[(done+149-j)%150];
+              if(sum<=0)return -HUGE_VAL;
+              return ebur128_energy_to_loudness(sum/(960*n));
+          }
+          void read_test(ebur128_state* st,int mode,double* out) {
+              out[0]=energy_last(20);out[1]=energy_last(150);
+              if(mode==2 && done && (done<20 || done%5!=0)) { out[2]=last_global; hits++; }
+              else {err=ebur128_loudness_global(st,&last_global); assert(!err);out[2]=last_global;}
+          }
+          END_FILE
+          cat > test.cpp <<'END_FILE'
+          #include <cstdio>
+          #include <cassert>
+          #include <random>
+          #include <ctime>
+          #include <vector>
+          #include <algorithm>
+          #include "audio.cpp"
+          extern "C" {
+          void begin_test(void);
+          size_t hit_count(void);
+          void advance_test(ebur128_state*);
+          void read_test(ebur128_state*,int,double*);
+          }
+          #define TN(x) Java_com_alananasss_kittytune_audio_normalization_TrackNormalizerProcessor_native##x
+          #define SL(x) Java_com_alananasss_kittytune_audio_normalization_SafetyLimiterProcessor_native##x
+          long long cpu(){timespec t;clock_gettime(CLOCK_THREAD_CPUTIME_ID,&t);return 1000000000LL*t.tv_sec+t.tv_nsec;}
+          int main(){
+           JNIEnv e; const int rate=48000,block=960,blocks=1500,frames=block*blocks;
+           std::vector<short> input(2*frames),output(2*frames),tmp(8192),ref;
+           std::vector<float> stats(5*(blocks+1)),refStats;
+           for(int sig=0;sig<2;sig++){
+           std::mt19937 rnd(34);
+           for(int j=0;j<2*frames;j++){
+              int x=(int)(rnd()%20001)-10000;
+              input[j]=sig==0?x:((j/96000)%5==0?x:((j/96000)%5==1?x/100:0));
+           }
+           for(int pass=-1;pass<5;pass++){
+           for(int k=0;k<4;k++){
+           int m=pass==-1?k:(k+pass)%4;
+           auto n=TN(Create)(&e,0,2,rate);auto l=SL(Create)(&e,0,2,rate);
+           auto* state=(TrackNormalizerState*)(intptr_t)n;
+           begin_test(); long long start=cpu();
+           for(int i=0;i<=blocks;i++){
+              auto* st=stats.data()+5*i;
+              if(m==0)TN(GetStats)(&e,0,n,st);
+              if(m==1||m==2){
+                 double v[3];read_test(state->meter,m,v);
+                 for(int a=0;a<3;a++)st[a]=(float)validLoudness(v[a]);
+                 st[3]=linearToDb(state->peakLinear);
+                 st[4]=(float)((double)state->measuredFrames/rate);
+              }
+              if(i==blocks)break;
+              TN(Process)(&e,0,n,input.data()+i*block*2,tmp.data(),block,0,m!=3,1.0,1.0,false);
+              if(m==1||m==2)advance_test(state->meter);
+              SL(Process)(&e,0,l,tmp.data(),output.data()+2*i*block,block,0,false);
+           }
+           auto cost=cpu()-start;
+           if(m==0 && pass==-1){ref=output;refStats=stats;}
+           assert(ref==output);
+           double delta=0; int dif=0;
+           if(m!=3)for(size_t i=0;i<stats.size();i++){
+              if(isnan(stats[i])&&isnan(refStats[i]))continue;
+              assert(isfinite(stats[i])&&isfinite(refStats[i]));
+              if(stats[i]!=refStats[i])dif++;
+              delta=std::max(delta,(double)fabsf(stats[i]-refStats[i]));
+           }
+           assert(dif==0); if(pass>=0)printf("%d %d %d %.4f %d %.9g %zu\n",sig,pass,m,cost/1e6,dif,delta,hit_count());
+           TN(Destroy)(&e,0,n);SL(Destroy)(&e,0,l);
+           }
+           }
+           }
+          }
+          END_FILE
+          cat > check.cpp <<'END_FILE'
+          #include <cstdio>
+          #include <vector>
+          #include <cassert>
+          #include "audio.cpp"
+          #define TN(x) Java_com_alananasss_kittytune_audio_normalization_TrackNormalizerProcessor_native##x
+          #define SL(x) Java_com_alananasss_kittytune_audio_normalization_SafetyLimiterProcessor_native##x
+          int main(){
+           JNIEnv e; int rate=48000;
+           auto n=TN(Create)(&e,0,2,rate);auto l=SL(Create)(&e,0,2,rate);
+           int delay=((TrackNormalizerState*)n)->limiter.lookahead;
+           assert(delay==240);
+           int frames=32768+2*delay;
+           std::vector<short> x(2*frames),y(2*frames),z(2*frames);
+           for(int i=0;i<65536;i++) x[i]=i-32768;
+           TN(Process)(&e,0,n,x.data(),y.data(),frames,0,true,1.f,1.f,false);
+           SL(Process)(&e,0,l,y.data(),z.data(),frames,0,false);
+           int n1=0,n2=0,peak=0;
+           for(int i=0;i<65536;i++){
+           n1+=x[i]!=y[i+2*delay]; n2+=x[i]!=z[i+4*delay];
+           int d=abs(x[i]-z[i+4*delay]);if(d>peak)peak=d;
+           }
+           printf("%d %d %d %d %d\n",n1,n2,peak,z[4*delay],z[65535+4*delay]);
+           TN(Destroy)(&e,0,n);SL(Destroy)(&e,0,l);
+          }
+          END_FILE
+          cat > init.py <<'END_FILE'
+          from pathlib import Path
+          src=Path("../src/ebur128.c").read_text()
+          assert 'errcode = ebur128_init_resampler(st);' in src
+          src=src.replace('errcode = ebur128_init_resampler(st);','''if (skip_alloc) {
+           st->d->interp=NULL;
+           st->d->resampler_buffer_input=NULL;
+           st->d->resampler_buffer_output=NULL;
+           errcode=EBUR128_SUCCESS;
+          } else {errcode = ebur128_init_resampler(st);}''',1)
+          a=src.index('/* initialize static constants */')
+          b=src.index('  return st;',a)
+          src='static int skip_alloc,skip_const;\n'+src[:a]+'if(!skip_const){\n'+src[a:b]+'}\n'+src[b:]
+          Path('init.c').write_text(src)
+          END_FILE
+          cat > init_test.c <<'END_FILE'
+          #include "init.c"
+          #include <time.h>
+          #include <assert.h>
+          #include <stdio.h>
+          static long long ns(void){struct timespec t;clock_gettime(CLOCK_THREAD_CPUTIME_ID,&t);return 1000000000LL*t.tv_sec+t.tv_nsec;}
+          int main(void){
+           int mode=EBUR128_MODE_S|EBUR128_MODE_I|EBUR128_MODE_HISTOGRAM;
+           for(int pass=-1;pass<7;pass++)for(int k=0;k<4;k++){
+              int m=pass<0?k:(pass+k)%4;
+              skip_alloc=m&1;skip_const=m&2;
+              long long t=ns();
+              for(int i=0;i<200;i++){
+                 ebur128_state* st=ebur128_init(2,48000,mode);
+                 assert(st && (skip_alloc || (st->d->resampler_buffer_input_frames==19200 && st->d->resampler_buffer_output_frames==76800)));
+                 ebur128_destroy(&st);
+              }
+              if(pass>=0)printf("%d %d %.4f\n",pass,m,(ns()-t)/200000.);
+           }
+          }
+          END_FILE
+          cat > summary.py <<'END_FILE'
+          from statistics import median
+          r=[l.split() for l in open('result')]
+          assert len(r)==40
+          for sig in (0,1):
+              for mode in range(4):
+                  rows=[x for x in r if int(x[0])==sig and int(x[2])==mode]
+                  assert len(rows)==5
+                  print('signal',sig,'mode',mode,'ms',median(float(x[3]) for x in rows),
+                        'max differing stats', max(int(x[4]) for x in rows) if mode!=3 else 'NA',
+                        'cache hits',max(int(x[6]) for x in rows))
+          r=[l.split() for l in open('initresult')]
+          assert len(r)==28
+          for m in range(4):
+              print('init mode',m,'us',median(float(x[2]) for x in r if int(x[1])==m))
+          END_FILE
+          set -eu
+          gcc -O2 -I../src -c experiment.c
+          g++ -O2 -I. -I../src test.cpp experiment.o -lm -o test
+          ./test > result
+          g++ -O2 -I. -I../src check.cpp experiment.o -lm -o check
+          ./check
+          python3 init.py
+          gcc -O2 -I../src init_test.c -lm -o init_test
+          ./init_test > initresult
+          python3 summary.py
+          """
+          KT_PY
+      - name: Offline checks 1
+        shell: bash
+        run: |
+          cat >> "$RUNNER_TEMP/kt-check.py" <<'KT_PY'
+          import os, re, sys, sqlite3, subprocess, hashlib, statistics, ast
+          from collections import Counter, defaultdict
+          from pathlib import Path
+          from statistics import median
+          from time import process_time_ns
+          from itertools import permutations
+          assert __debug__
+          assert list(TESTS)==[g+str(n).zfill(2) for g,m in [('B',26),('K',22),('P',10),('A',20)] for n in range(1,m+1)]
+          BASE='994431bc73c06f2ab5152b0c476e79ecd4f82b64'
+          def digest(line):
+              return hashlib.sha256(line.strip().encode()).hexdigest()[:20]
+          def verify(root):
+              cache={}
+              pos={}
+              for i,p in enumerate(FILES):
+                  f=root/p
+                  if not f.is_file(): continue
+                  lines=[]; idx=defaultdict(list)
+                  for n,s in enumerate(f.read_text().splitlines(),1):
+                      s=s.strip()
+                      if s and not s.startswith('//'):
+                          idx[digest(s)].append((len(lines),n))
+                          lines.append(s)
+                  cache[i]=lines
+                  pos[i]=idx
+              results={}
+              for k,(title,keys,blocks) in TESTS.items():
+                  missing=sorted({Path(FILES[i]).name for i,*rest in blocks if i not in cache})
+                  last={}; hits=0; changed=[]
+                  for i,j,h in sorted(keys):
+                      found=next((n for z,n in pos.get(i,{}).get(h,[]) if n>last.get(i,0)),None)
+                      if found:
+                          hits+=1
+                          last[i]=found
+                      else:
+                          changed.append(Path(FILES[i]).name+'@'+str(j))
+                  same=0
+                  for i,a,b,size,first,h in blocks:
+                      same+=any(digest('\n'.join(cache[i][z:z+size]))==h for z,n in pos.get(i,{}).get(first,[]))
+                  flag='MISSING' if missing else 'MATCH' if same==len(blocks) and hits==len(keys) else 'PARTIAL' if hits==len(keys) else 'REVIEW'
+                  results[k]=(flag,f'{hits}/{len(keys)} · {same}/{len(blocks)}',missing,changed)
+              return results
+
+          def native(root):
+              # The fixtures rely on a specific internal C ABI and source layout. Never run a modified source as if it were the same harness.
+              for p,h in NATIVE.items():
+                  if not (root/p).is_file() or hashlib.sha256((root/p).read_bytes()).hexdigest()!=h:
+                      return ['SKIPPED. Native sources changed or absent. Adapt the harness before drawing conclusions.']
+              logs=[]
+              for script in (DAILY,DEEP):
+                  r=subprocess.run(['bash','-eu'],input=script,cwd=root,text=True,capture_output=True,timeout=240)
+                  if r.returncode:raise RuntimeError('Native fixture failed '+str(r.returncode)+' '+r.stderr[-1200:])
+                  logs.append(r.stdout.strip())
+              assert len(logs[0].splitlines())==3 and len(logs[1].splitlines())==13
+              return logs
+          def sql_tests(root):
+              # Extract actual @Query bodies by method to allow moved DAO lines.
+              s=(root/next(p for p in FILES if p.endswith('/AppDatabase.kt'))).read_text()
+              pattern=r'@Query\(\s*("""[\s\S]*?"""|"[^"\n]*")\s*\)\s*(?:suspend\s+)?fun\s+(\w+)\('
+              q={name:v.strip('"').strip() for v,name in re.findall(pattern,s)}
+              logs=[]
+              def record(*args):logs.append(' '.join(map(str,args)))
+              with sqlite3.connect(':memory:') as db:
+                  db.execute('CREATE TABLE downloaded_tracks (id INTEGER PRIMARY KEY, title TEXT,artist TEXT,duration INTEGER,artworkUrl TEXT,localArtworkPath TEXT,lufs REAL,truePeak REAL,localAudioPath TEXT)')
+                  rows=[dict(id=-i,title='A',artist='B',duration=180000,artwork='',localArtwork='',path=f'content://test/{i}') for i in range(1,1001)]
+                  db.executemany("INSERT INTO downloaded_tracks VALUES (:id,:title,:artist,:duration,:artwork,:localArtwork,-14.0,-1.0,:path)",rows)
+                  def pending():return len(db.execute(q['getTracksWithNullLufs']).fetchall())
+                  assert pending()==0
+                  record('B20 rows read by migration query with zero pending',len(db.execute(q['getAllStoredTracksList']).fetchall()))
+                  if 'refreshImportedMetadata' in q:
+                      db.executemany(q['refreshImportedMetadata'],rows)
+                      record('B26 unchanged rows pending after refresh',pending(),'of 1000, missing peaks',db.execute('SELECT COUNT(*) FROM downloaded_tracks WHERE truePeak IS NULL').fetchone()[0])
+                  else: record('B26 SKIPPED. refreshImportedMetadata absent')
+                  db.execute('UPDATE downloaded_tracks SET lufs=CASE WHEN id=-1 THEN NULL ELSE -14 END')
+                  record('B19 selections across three passes with one unresolved track',[pending() for _ in range(3)])
+                  calls=[]
+                  db.set_trace_callback(calls.append)
+                  for i in range(1,101):
+                      for _ in range(2):assert db.execute(q['getTrack'],{'trackId':i}).fetchone() is None
+                  db.set_trace_callback(None)
+                  record('K13 two-lookup model, SQL statements / distinct lookups',len(calls),len(set(calls)))
+              history=q['getHistory']
+              ordered=q['getTracksForPlaylistSync']
+              count=q['getPlaylistRefCount']
+              downloaded=q['getDownloadedPlaylistRefCount']
+              c=sqlite3.connect(':memory:',cached_statements=0)
+              c.executescript("""
+              CREATE TABLE play_history(id TEXT PRIMARY KEY, numericId INTEGER, timestamp INTEGER, title TEXT);
+              CREATE TABLE downloaded_tracks(id INTEGER PRIMARY KEY, localAudioPath TEXT, title TEXT);
+              CREATE TABLE downloaded_playlists(id INTEGER PRIMARY KEY, isDownloaded INTEGER, addedAt INTEGER);
+              CREATE TABLE playlist_track_cross_ref(playlistId INTEGER,trackId INTEGER,addedAt INTEGER,PRIMARY KEY(playlistId,trackId));
+              """)
+              c.executemany("INSERT INTO play_history VALUES (?,?,?,?)",[(str(i),i,i*3571%20000,"record") for i in range(20000)])
+              c.executemany("INSERT INTO downloaded_tracks VALUES (?,?,?)",[(i,"path" if i%5 else "","record") for i in range(1,5001)])
+              c.executemany("INSERT INTO downloaded_playlists VALUES (?,?,?)",[(i,i%2,i) for i in range(1,84)])
+              c.executemany("INSERT INTO playlist_track_cross_ref VALUES (?,?,?)",[(p,1+((p*173+j)%5000),j) for p in range(1,81) for j in range(500)])
+              c.executemany("INSERT INTO playlist_track_cross_ref VALUES (?,?,?)",[(81,i,(i*3571)%5000) for i in range(1,5001)])
+              def run(sql,args={}):return c.execute(sql,args).fetchall()
+              def counts():
+                  return [(run(count,{'trackId':i})[0][0],run(downloaded,{'trackId':i,'excludePlaylistId':82})[0][0]) for i in range(1,101)]
+              def compare(label,fn,ddl,alt=None):
+                  def measure(fn):
+                      output=fn()
+                      samples=[]
+                      for _ in range(5):
+                          start=process_time_ns()
+                          v=fn()
+                          samples.append((process_time_ns()-start)/1000000)
+                          assert v==output
+                      return output,median(samples)
+                  a,t=measure(fn)
+                  if alt is None:c.execute(ddl)
+                  b,u=measure(alt or fn)
+                  assert a==b
+                  record(label,round(t,3),round(u,3))
+              record('SQLite',sqlite3.sqlite_version)
+              q=q['getDownloadedPlaylists']
+              alt='''SELECT P.* FROM downloaded_playlists P WHERE P.isDownloaded=1 OR EXISTS (
+              SELECT 1 FROM playlist_track_cross_ref R JOIN downloaded_tracks T ON T.id=R.trackId
+              WHERE R.playlistId=P.id AND T.localAudioPath!='') ORDER BY P.addedAt DESC'''
+              assert len(run(q))==82
+              assert run(q)==run(alt)
+              for status in ('','file'):
+                  c.execute("UPDATE downloaded_tracks SET localAudioPath=?",(status,))
+                  assert run(q)==run(alt)
+              c.execute("UPDATE downloaded_tracks SET localAudioPath=CASE WHEN id%5=0 THEN '' ELSE 'path' END")
+              compare('A16 downloaded playlists',lambda:run(q),'downloaded playlists',lambda:run(alt))
+              compare('A14 timestamp index',lambda:run(history),'CREATE INDEX h ON play_history(timestamp DESC)')
+              compare('A15 reverse membership index',counts,'CREATE INDEX r ON playlist_track_cross_ref(trackId,playlistId)')
+              compare('Control playlist order index',lambda:run(ordered,{'playlistId':81}),'CREATE INDEX p ON playlist_track_cross_ref(playlistId,addedAt,trackId)')
+              rows=run(ordered,{'playlistId':1})
+              view=[t for t in rows if t[1]]
+              seen={t[0] for t in view}
+              result=view+[t for t in rows if t[0] not in seen]
+              record('A05 SQL + reference merge model, offline before/after',len(view),len(result))
+              assert (len(view),len(result))==(400,500)
+              if re.search(r"@Insert\(onConflict = OnConflictStrategy.REPLACE\)\s*suspend fun insertHistoryList",s):
+                  for ts in (300,200,100):
+                      c.execute("INSERT OR REPLACE INTO play_history VALUES ('track:9',9,?,'x')",(ts,))
+                  record('A12 modeled REPLACE, final timestamp',run("SELECT timestamp FROM play_history WHERE id='track:9'"))
+                  assert run("SELECT timestamp FROM play_history WHERE id='track:9'")==[(100,)]
+                  # Small deterministic models of the described decisions, not Android execution.
+                  from itertools import permutations
+                  upsert="""INSERT INTO play_history(id,numericId,timestamp,title)
+                  VALUES ('track:9',9,?,'x') ON CONFLICT(id) DO UPDATE SET
+                  timestamp=excluded.timestamp WHERE excluded.timestamp>play_history.timestamp"""
+                  for order in permutations([300,200,100]):
+                      c.execute("DELETE FROM play_history WHERE id='track:9'")
+                      for ts in order:
+                          c.execute(upsert,(ts,))
+                      assert run("SELECT timestamp FROM play_history WHERE id='track:9'")==[(300,)]
+                  record("A12 monotonic timestamp test passed for six arrival orders")
+              else:record("A12 SKIPPED. Different DAO conflict policy")
+              c.close()
+              return logs
+
+          def extras(root,results):
+              logs=[]
+              def record(*x):logs.append(' '.join(map(str,x)))
+              def source(name):
+                  p=root/next(p for p in FILES if p.endswith('/'+name+'.kt'))
+                  return p.read_text() if p.exists() else ''
+              def interval(name,field):
+                  m=re.search(r'const val '+field+r'\s*=\s*([0-9_]+)L?\b',source(name))
+                  return int(m[1].replace('_','')) if m else None
+              for k,name,field,window in [
+                  ('B05','AndroidAutoLyrics','UPDATE_INTERVAL_MS',8),
+                  ('B08','PetWidget','CHECK_EVERY_MS',3600),
+                  ('B10','PlayerViewModel','TRIM_TICK_MS',3600),
+                  ('B11','PlayerPreferences','SLEEP_TIMER_FADE_UPDATE_INTERVAL_MS',3600),
+                  ('B13','PlayerInlineLyrics','THROTTLED_UPDATE_INTERVAL_MS',60),
+                  ('B15','AppNotifiers','POLL_MS',3600),
+                  ('K07','SoundCloudTelemetryTracker','CHECKPOINT_INTERVAL_MS',3600)]:
+                  n=interval(name,field)
+                  record(k,field,'unavailable' if not n else f'{n} ms. Nominal {window*1000//n} intervals in {window}s if active')
+              s=source('SocialProofRepository')
+              fields=re.search(r'relatedLikers\s*\{\s*users\s*\{([^{}]*)\}',s)
+              mapped=re.search(r'val users = rawUsers(.*?)currentMap\[trackId\]',s,re.S)
+              if fields and mapped:
+                  asked=set(fields[1].split())
+                  used=asked & set(re.findall(r'\b(?:u|it)\.(\w+)',mapped[1]))
+                  record('K18 requested vs referenced user fields',len(asked),len(used),sorted(used))
+              s=source('PlayerViewModel')
+              ranges=re.search(r'val start = \(centerIndex - (\d+)\).*?val end = \(centerIndex \+ (\d+)\)',s,re.S)
+              if ranges:
+                  lo,hi=map(int,ranges.groups())
+                  window=lambda i:set(range(max(0,i-lo),min(i+hi+1,1000)))
+                  record('K11 overlap for two identical center indices at 0, 500, 999',[len(window(i)&window(i)) for i in [0,500,999]])
+              for k,name,regex in [('A08','PlaylistDetailScreen',r'safetyPageCount < (\d+)'),('K22','LibraryViewModel',r'uploadedTracksDeferred = async.*?pageCount < (\d+)')]:
+                  m=re.search(regex,source(name),re.S)
+                  if m:record(k,'first page plus continuation cap',1+int(m[1]))
+              s=source('HomeViewModel')
+              m=re.search(r'fun clearSearch\(\) \{(.*?)\n\s*\}\s*\n\s*(?:private |public |internal )?fun ',s,re.S)
+              if m:record('A19 direct searchJob cancellation visible in clearSearch',bool(re.search(r'searchJob\??\.cancel',m[1])))
+              return logs
+
+          def models():
+              # Only the reference logic, including cases involving ordering or a missing callback.
+              logs=[]
+              def record(*x):logs.append(' '.join(map(str,x)))
+              def premeasure(x):
+                  failed=0
+                  for i in range(5):
+                      if failed>=2:return 'stopped'
+                      if x>-70:
+                          if x<=0:return 'stored'
+                      else:failed+=1
+                  return 'still eligible'
+              assert [premeasure(x) for x in [-70,-14,.1]]==['stopped','stored','still eligible']
+              record('B23 after five attempts at +0.1 LUFS',premeasure(.1))
+              queue1,queue2=['A','B','C'],['A','D','E']
+              key=lambda q:(q[0],len(q),0)
+              assert key(queue1)==key(queue2) and queue1[1:]!=queue2[1:]
+              record('B14 same trigger key for different successors',key(queue1))
+              for captured in ('A','B'):
+                  current=player=queue1[1]
+                  accepted=current==captured and player==captured
+                  assert accepted==(captured=='B')
+                  record('A01 prepared C, captured',captured,'now B, guard accepts',accepted)
+              for n in (1,2,50,100):
+                  ids=list(range(n))
+                  groups=[ids[i:i+100] for i in range(0,n,100)]
+                  assert sum(groups,[])==ids
+                  record('A11 requests one per ID vs batched',n,len(groups))
+              def pages(stop):
+                  seen=set()
+                  for page in [['A'],['A'],['B']]:
+                      fresh=set(page)-seen
+                      if not fresh and stop:break
+                      seen.update(fresh)
+                  return sorted(seen)
+              assert pages(True)==['A'] and pages(False)==['A','B']
+              record('A13 duplicate page stop vs continuing by cursor',pages(True),pages(False))
+              old={};copies=0
+              for i in range(0,500,10):
+                  copies+=len(old);old={**old,**dict.fromkeys(range(i,i+10))}
+              assert copies==12250
+              record('K19 references recopied for 50 batches of 10 IDs',copies)
+              return logs
+
+          def report():
+              fork,base=Path('fork'),Path('base')
+              assert all((p/'app/build.gradle.kts').is_file() for p in (fork,base))
+              def version(root):
+                  return re.search(r'versionName\s*=\s*"([^"]+)"',(root/'app/build.gradle.kts').read_text())[1]
+              ref=verify(base)
+              assert all(v[0]=='MATCH' for v in ref.values()), 'Reference check failed. Verify pinned upstream tree.'
+              results=verify(fork)
+              count=Counter(x[0] for x in results.values())
+              lines=[]
+              add=lines.append
+              add('# KittyTune Android · Combined offline check')
+              add('')
+              sha=os.environ['GITHUB_SHA']
+              repo=os.environ['GITHUB_REPOSITORY']
+              add(f'[{repo} · {version(fork)} · {sha[:12]}](https://github.com/{repo}/tree/{sha}) compared with [alan7383/kittytune · {version(base)} · {BASE[:12]}](https://github.com/alan7383/kittytune/tree/{BASE}).')
+              add('')
+              add('**78 report entries checked.** '+', '.join(f'{count[s]} {s}' for s in ['MATCH','PARTIAL','REVIEW','MISSING'])+'.')
+              add('')
+          KT_PY
+      - name: Offline checks 2
+        shell: bash
+        run: |
+          cat >> "$RUNNER_TEMP/kt-check.py" <<'KT_PY'
+              add('This run compares source evidence for every entry and executes the host experiments below. A green run means the harness and its consistency checks completed. It does not certify a fix, reproduce every Android scenario or establish battery drain. No APK, device, account, provider, network traffic simulation or real listening data was used in the experiments.')
+              add('')
+              add('## Results from the selected fork')
+              add('')
+              add('### Native audio · K01, K02, P01, P02, P04, P05, P10')
+              add('')
+              n=native(fork)
+              if len(n)==2:
+                  first,*rest=n[1].splitlines()
+                  a,b,peak,left,right=map(int,first.split())
+                  add(f'**P04** · A sweep of 65,536 signed PCM values changed {a:,} values after one stage and {b:,} after both, with a maximum difference of {peak} integer units after latency alignment. This is a signal fidelity result. It does not quantify energy or audibility.')
+                  add('')
+                  add('**K01 and K02** · Median thread CPU milliseconds per 30 seconds of synthetic 48 kHz stereo. The columns vary the processing stages in the host harness. Lower CPU is only useful if the required behavior is preserved.')
+                  add('')
+                  add('| Frames per block | Stats each block | Stats once/s | Measurement off | Also omit second limiter |')
+                  add('|---:|---:|---:|---:|---:|')
+                  for row in n[0].splitlines():
+                      block,seq=row.split(' ',1)
+                      add('| '+block+' | '+' | '.join(str(x) for x in ast.literal_eval(seq))+' |')
+                  add('')
+                  add('The first three columns matched for output PCM. The last column changes delay and is a cost control only. The harness compiles the original first 355 DSP lines and bundled ebur128 with JNI stubs. It uses two seeded noise patterns for the following 960-frame tests. P02 isolates the cost of disabling measurement. It does not exercise the Kotlin cache gate.')
+                  add('')
+                  add('**P01, P02 and P05** · Modes 0 through 3 are original, incremental window sums, incremental sums with histogram caching, and no measurement. Five repetitions after warm-up. PCM equality is checked for all four. Statistics are checked for the first three. **P10** uses separate initialization timings in microseconds per initialization over seven measured repeats. Modes 0 through 3 are original, skip interpolation setup, skip constant setup, and skip both. These are isolated experiments, unsuitable as production patches.')
+                  add('')
+                  add('~~~text\n'+'\n'.join(rest)+'\n~~~')
+              else:add(n[0])
+              add('')
+              add('### SQLite · selected fork and reference')
+              add('')
+              add('Queries are extracted by DAO method name. Times are median process CPU milliseconds for the existing query followed by a candidate over five measured repeats. The synthetic in-memory schema uses 20,000 history rows, 5,000 tracks, 83 playlists and 45,000 memberships. A separate 1,000-row fixture checks scan selection. A14 and A15 add indexes and A16 substitutes EXISTS. The script compares returned rows and includes a sorting control. It does not measure Android storage, write overhead or Room invalidation.')
+              add('')
+              add('A05 runs the membership query and models the reference merge. A12 models the detected conflict policy on a simplified table. K13 imposes two lookups per ID. B19 assumes one level remains NULL. Interpret these as conditional demonstrations even when the underlying query is identical.')
+              add('')
+              errors=[]
+              for label,root in [('Fork',fork),('Reference',base)]:
+                  try: logs=sql_tests(root)
+                  except Exception as e:
+                      errors.append(label+' SQL '+type(e).__name__)
+                      print(repr(e))
+                      logs=['INCOMPLETE. See run log and adapt the SQL fixture.']
+                  add('**'+label+'**')
+                  add('')
+                  add('~~~text\n'+'\n'.join(logs)+'\n~~~')
+                  add('')
+              add('### Fork source parameters and derived counts')
+              add('')
+              add('These are static bounds for the stated inputs. A timer interval does not imply a hardware wake-up. B10 uses active trims. The empty-trim path in the reference checks every 500 ms.')
+              add('')
+              add('~~~text\n'+'\n'.join(extras(fork,results))+'\n~~~')
+              add('')
+              add('### Reference-only decision models')
+              add('')
+              add('Python models exercise the reported assumptions independently of either Android build. Do not assign their results to changed fork paths.')
+              add('')
+              add('~~~text\n'+'\n'.join(models())+'\n~~~')
+              add('')
+              add('## Source comparison for every report entry')
+              add('')
+              add('B covers the original audit, K everyday use, P playback and A the additional findings. Both numeric columns refer to the selected fork. All 78 reference entries matched their own baseline as a control.')
+              add('')
+              add('- **MATCH** means every audited excerpt and key statement was found. Other callers and surrounding behavior may still differ.')
+              add('- **PARTIAL** means all selected statements remain but one or more excerpts changed.')
+              add('- **REVIEW** means at least one key statement changed or moved out of order.')
+              add('- **MISSING** means at least one referenced path was absent. A renamed file can cause this.')
+              add('')
+              add('The checker hashes trimmed lines, ignores blanks and standalone // comments, checks key statements in file order and searches for contiguous excerpts at any line offset. It cannot resolve control flow, call frequency or Android lifecycle. Treat changed text as requiring review. The first link for each row goes to the reference code.')
+              add('')
+              add('| ID | Investigation | Fork | Statements · excerpts |')
+              add('|---|---|---|---|')
+              missing=set()
+              for k,(flag,hits,absent,changed) in results.items():
+                  t,keys,blocks=TESTS[k]
+                  i,j,h=keys[0]
+                  link='https://github.com/alan7383/kittytune/blob/'+BASE+'/'+FILES[i]+'#L'+str(j)
+                  add(f'| [{k}]({link}) | {t} | {flag} | {hits} |')
+                  missing.update(absent)
+              if missing:
+                  add('')
+                  add('Missing at the audited paths — '+', '.join(sorted(missing))+'.')
+              add('')
+              add('## Remaining validation')
+              add('')
+              add('For changed paths, inspect the fork before applying any proposed patch. For runtime-only paths, use an instrumented emulator with mocked providers, a controlled clock, lifecycle transitions, queue changes and request counters. A comparison of real power use requires paired physical-device runs. No battery percentages are inferred here.')
+              if errors:add('\n**Incomplete** — '+', '.join(errors))
+              output='\n'.join(lines)+'\n'
+              print(output)
+              with open(os.environ['GITHUB_STEP_SUMMARY'],'a',encoding='utf-8') as f:f.write(output)
+              if errors or len(n)!=2:sys.exit('One or more experiments could not run. See summary.')
+          report()
+          KT_PY
+      - name: Check all 78 entries and write the summary
+        shell: bash
+        run: python3 -I "$RUNNER_TEMP/kt-check.py"
