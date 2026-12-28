@@ -1,0 +1,45 @@
+name: Android history and waveform checks
+on:
+  push:
+    branches: [verify/battery-43a8ba13]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  android:
+    name: Android compilation and focused storage regressions
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    env:
+      CMAKE_BUILD_PARALLEL_LEVEL: '2'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Install Android toolchain
+        shell: bash
+        run: |
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          "$SDKMANAGER" --licenses <<< "$(printf 'y\n%.0s' {1..100})"
+          "$SDKMANAGER" --install "platforms;android-37.2" "build-tools;37.0.0" "ndk;27.1.12297006" "cmake;3.22.1"
+      - name: Compile app and focused tests
+        shell: bash
+        run: |
+          set -o pipefail
+          chmod +x gradlew
+          ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest \
+            --tests '*HistoryRequestsTest' --tests '*WaveformOwnershipTest' --tests '*HistoryArtworkTest' --tests '*HistoryRouteTest' --console=plain --no-daemon --max-workers=2 \
+            '-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8' \
+            -Pkotlin.compiler.execution.strategy=in-process 2>&1 | tee battery-build.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: battery-storage-results
+          path: |
+            battery-build.log
+            app/build/test-results/testDebugUnitTest/*.xml
+            app/build/outputs/androidTest-results/connected/**
+          retention-days: 7
