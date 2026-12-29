@@ -800,14 +800,12 @@ fun PlaylistDetailScreen(
             TrackSortBy.ARTIST_AZ -> tracksFilteredByVibe.sortedBy { it.user?.username?.lowercase() ?: "" }
         }
     }
+    val search = remember(sortedTracks) { PlaylistTrackSearch(sortedTracks) }
     val tracksToDisplay = remember(sortedTracks, playlistSearchQuery, mixOrderedIds, downloads, playlistId) {
         val base = when {
             playlistId == "downloads" -> downloads.tracks
             playlistSearchQuery.isEmpty() -> sortedTracks
-            else -> sortedTracks.filter {
-                it.title?.contains(playlistSearchQuery, ignoreCase = true) == true ||
-                    it.user?.username?.contains(playlistSearchQuery, ignoreCase = true) == true
-            }
+            else -> search.matches(playlistSearchQuery)
         }
         // The smart mix order rides on top of the base pipeline: known ids first, in the
         // planned order; anything that arrived after the sort keeps its relative order.
@@ -1098,23 +1096,25 @@ fun PlaylistDetailScreen(
                     playlistUser = user
                     playlistPermalinkUrl = user.permalinkUrl
 
-                    val allCollectedTracks = mutableListOf<Track>()
-                    var likesResponse = api.getUserTrackLikes(targetUserId, limit = 200)
-                    allCollectedTracks.addAll(likesResponse.collection.mapNotNull { it.track })
-
-                    var nextUrl = likesResponse.next_href
+                    val seen = HashSet<Long>()
+                    val firstPage = api.getUserTrackLikes(targetUserId, limit = 200)
+                    firstPage.collection.mapNotNullTo(newTracks) { item -> item.track?.takeIf { seen.add(it.id) } }
+                    var nextUrl = firstPage.next_href
                     val visited = HashSet<String>()
-                    while (nextUrl != null && visited.size < 50 && visited.add(nextUrl!!)) {
+                    while (visited.size < 50) {
+                        val url = nextUrl ?: break
+                        if (!visited.add(url)) break
                         try {
-                            val nextResponse = api.getTrackLikesNextPage(nextUrl!!)
-                            allCollectedTracks.addAll(nextResponse.collection.mapNotNull { it.track })
-                            nextUrl = nextResponse.next_href
+                            val page = api.getTrackLikesNextPage(url)
+                            page.collection.mapNotNullTo(newTracks) { item -> item.track?.takeIf { seen.add(it.id) } }
+                            nextUrl = page.next_href
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
                         } catch (e: Exception) {
                             e.printStackTrace()
                             break
                         }
                     }
-                    newTracks.addAll(allCollectedTracks.distinctBy { it.id })
                 }
 
                 else -> {
@@ -4720,3 +4720,21 @@ internal fun queueFromSearch(selected: Track, tracks: List<Track>): List<Track> 
         add(selected)
         tracks.filterTo(this) { it.id != selected.id }
     }
+
+// A longer prefix can only narrow the last result. Backspacing or replacing
+// text must start from the complete, already sorted snapshot.
+internal class PlaylistTrackSearch(private val source: List<Track>) {
+    private var previous = ""
+    private var result = source
+
+    fun matches(query: String): List<Track> {
+        if (query == previous) return result
+        val candidates = if (query.startsWith(previous)) result else source
+        result = if (query.isEmpty()) source else candidates.filter {
+            it.title?.contains(query, ignoreCase = true) == true ||
+                it.user?.username?.contains(query, ignoreCase = true) == true
+        }
+        previous = query
+        return result
+    }
+}

@@ -2327,7 +2327,8 @@ fun LibraryScreen(
                         } else if (
                             folderId == null && (
                                 (libraryViewModel.activeLibrarySource == LibrarySource.SOUNDCLOUD &&
-                                    libraryViewModel.isLoading &&
+                                    (libraryViewModel.isLoading ||
+                                        (libraryViewModel.selectedFilter == LibraryFilter.UPLOADS && libraryViewModel.uploadsPending)) &&
                                     (if (libraryViewModel.selectedFilter == LibraryFilter.UPLOADS) {
                                         libraryViewModel.displayedUploads.isEmpty()
                                     } else {
@@ -2961,8 +2962,8 @@ fun FilterChipsRow(
     viewModel: LibraryViewModel,
     layout: LibraryCategoryLayout = LibraryCategoryLayout.CONNECTED
 ) {
-    val filters = remember(viewModel.uploadedTracks.size) {
-        if (viewModel.uploadedTracks.isNotEmpty()) {
+    val filters = remember(viewModel.uploadedTracks.size, viewModel.uploadsPending) {
+        if (viewModel.uploadedTracks.isNotEmpty() || viewModel.uploadsPending) {
             listOf(
                 LibraryFilter.PLAYLISTS,
                 LibraryFilter.ALBUMS,

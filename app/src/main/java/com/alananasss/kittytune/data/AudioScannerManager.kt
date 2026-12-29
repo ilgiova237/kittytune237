@@ -216,7 +216,9 @@ object AudioScannerManager {
 
             // A complete, silent stream has no gated loudness. Never apply the
             // sentinel as gain, or persist an empty/failed decode as silence.
-            if (decoded && lufs in -70f..0f && truePeak.isFinite()) {
+            // Retain a completed positive reading so it does not re-enter every
+            // scan. Only levels supported by the gain store are used for playback.
+            if (decoded && lufs.isFinite() && lufs >= -70f && truePeak.isFinite()) {
                 if (dao.saveScanResult(track.id, track.localAudioPath, track.importRevision, lufs, truePeak) == 1) {
                     rememberLoudness(track.id, lufs, truePeak)
                 }
@@ -246,7 +248,7 @@ object AudioScannerManager {
 
     /** A whole-file scan is the best figure there is; the player uses it for the normalization gain. */
     private fun rememberLoudness(id: Long, lufs: Float?, peak: Float?) {
-        if (lufs == null || lufs <= -70f) return
+        if (lufs == null || lufs <= -70f || lufs > 0f) return
         com.alananasss.kittytune.audio.normalization.LoudnessStore.put(
             id.toString(),
             com.alananasss.kittytune.audio.normalization.LoudnessStore.Entry(

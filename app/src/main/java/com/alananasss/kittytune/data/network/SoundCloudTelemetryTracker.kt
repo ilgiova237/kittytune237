@@ -145,6 +145,7 @@ object SoundCloudTelemetryTracker {
     @Volatile private var journal: TelemetryJournal? = null
     private val flushMutex = kotlinx.coroutines.sync.Mutex()
     private var flushJob: Job? = null
+    private var pendingFlushAt = 0L
     private var backoffMs = 0L
 
     private val _log = MutableStateFlow<List<LogEntry>>(emptyList())
@@ -673,7 +674,10 @@ object SoundCloudTelemetryTracker {
         // existing deadline. Pause/skip still schedule immediate delivery.
         if (checkpoint) {
             synchronized(lock) {
-                if (flushJob?.isActive != true) flushSoon(CHECKPOINT_INTERVAL_MS + FLUSH_DELAY_MS)
+                val now = android.os.SystemClock.elapsedRealtime()
+                if (pendingFlushAt <= now || flushJob?.isActive != true) {
+                    flushSoon(CHECKPOINT_INTERVAL_MS + FLUSH_DELAY_MS)
+                }
             }
         } else {
             flushSoon(FLUSH_DELAY_MS)
@@ -687,6 +691,7 @@ object SoundCloudTelemetryTracker {
 
     private fun scheduleFlush(delayMs: Long) {
         synchronized(lock) {
+            pendingFlushAt = android.os.SystemClock.elapsedRealtime() + delayMs
             flushJob?.cancel()
             flushJob = scope.launch {
                 if (delayMs > 0L) delay(delayMs)

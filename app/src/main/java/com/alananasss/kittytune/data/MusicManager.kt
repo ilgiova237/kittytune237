@@ -1142,7 +1142,9 @@ object MusicManager {
                 if (events.containsAny(Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_TIMELINE_CHANGED)) {
                     // Unknown and custom schemes can resolve to network streams.
                     val uri = player.currentMediaItem?.localConfiguration?.uri
-                    val local = uri?.scheme == "file" || uri?.scheme == "android.resource"
+                    val local = uri?.scheme == "file" || uri?.scheme == "android.resource" ||
+                        (uri?.scheme == "content" && uri.authority == android.provider.MediaStore.AUTHORITY) ||
+                        (uri?.scheme == null && uri?.path?.startsWith("/") == true)
                     (player as? ExoPlayer)?.setWakeMode(if (local) C.WAKE_MODE_LOCAL else C.WAKE_MODE_NETWORK)
                 }
             if (activePlayerIndex == playerIndex + 1 &&

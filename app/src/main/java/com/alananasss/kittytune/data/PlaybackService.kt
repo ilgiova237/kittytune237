@@ -436,10 +436,7 @@ class PlaybackService : MediaLibraryService() {
                 wearPositionSyncJob = serviceScope.launch {
                     while (isActive) {
                         delay(10_000L) // 10-second throttled position sync ticker
-                        val target = ConnectManager.selectedDevice.value
-                    val peer = target?.let { ConnectManager.peers.value[it] }
-                    setRemoteWakeLock(peer?.connected == true && peer.isPlaying)
-                    com.alananasss.kittytune.wear.WearableStatePublisher.publishPositionIfConnected(this@PlaybackService)
+                        com.alananasss.kittytune.wear.WearableStatePublisher.publishPositionIfConnected(this@PlaybackService)
                     }
                 }
             }
@@ -678,8 +675,8 @@ class PlaybackService : MediaLibraryService() {
             // loop was hammering the lyrics providers (and the radio's data plan) forever on
             // tracks that simply have no lyrics. A track change resets the attempt.
             var networkFetchAttemptedForMediaId: String? = null
-        var timeline: com.alananasss.kittytune.data.auto.AndroidAutoLyrics.Timeline? = null
-        var cacheCheckedFor: Pair<String, String>? = null
+            var timeline: com.alananasss.kittytune.data.auto.AndroidAutoLyrics.Timeline? = null
+            var cacheCheckedFor: Pair<String, String>? = null
 
             while (serviceScope.isActive && generation == automotiveLyricsGeneration) {
                 val currentTrack = MusicManager.currentTrack

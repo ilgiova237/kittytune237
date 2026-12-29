@@ -97,7 +97,10 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
 
     private var _allItems by mutableStateOf<List<LibraryItem>>(emptyList(), referentialEqualityPolicy())
     private var lastFullLoadMs: Long = 0L
+    private var uploadRevision = 0L
     private var uploadJob: Job? = null
+    var uploadsPending by mutableStateOf(false)
+        private set
     private var loadJob: Job? = null
 
     var currentFolderId by mutableStateOf<Long?>(null)
@@ -399,13 +402,19 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
 
         viewModelScope.launch {
             MusicManager.trackUpdatedFlow.collect { updatedTrack ->
-                if (uploadsState.update(updatedTrack)) publishUploads()
+                if (uploadsState.update(updatedTrack)) {
+                    uploadRevision++
+                    publishUploads()
+                }
             }
         }
 
         viewModelScope.launch {
             MusicManager.trackDeletedFlow.collect { deletedTrackId ->
-                if (uploadsState.delete(deletedTrackId)) publishUploads()
+                if (uploadsState.delete(deletedTrackId)) {
+                    uploadRevision++
+                    publishUploads()
+                }
             }
         }
 
@@ -833,6 +842,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         if (isGuestUser || token.isNullOrEmpty()) {
             loadJob?.cancel()
             uploadJob?.cancel()
+            uploadsPending = false
             lastFullLoadMs = 0L
         }
         if (!isGuestUser && token.isNullOrEmpty()) {
@@ -883,13 +893,27 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     private suspend fun loadOnlineData(user: User, forceRefresh: Boolean = false) {
         DownloadManager.refreshFollowings(force = forceRefresh)
         uploadJob?.cancel()
+        uploadsPending = false
         uploadJob = viewModelScope.launch {
+            val revision = uploadRevision
             val result = try {
                 withContext(Dispatchers.IO) {
                     val page = api.getUserTracks(user.id, limit = 50)
                     val tracks = page.collection.filterNotNull().toMutableList()
                     val visited = HashSet<String>()
                     var next = page.next_href
+                    if (next != null && tracks.isNotEmpty() && !forceRefresh) {
+                        // Discover the filter immediately. Keep any complete offline
+                        // snapshot until all remaining pages have arrived.
+                        val stillCurrent = withContext(Dispatchers.Main) {
+                            if (userProfile?.id == user.id && !isGuestUser) {
+                                uploadsPending = true
+                                snapshotFlow { selectedFilter }.first { it == LibraryFilter.UPLOADS }
+                                true
+                            } else false
+                        }
+                        if (!stillCurrent) return@withContext null
+                    }
                     while (next != null && visited.size < 5) {
                         val url = next ?: break
                         if (!visited.add(url)) return@withContext null
@@ -904,7 +928,8 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                 Log.e("LibraryVM", "Failed to fetch uploaded tracks", e)
                 null
             }
-            if (result != null && userProfile?.id == user.id && !isGuestUser) {
+            uploadsPending = false
+            if (result != null && revision == uploadRevision && userProfile?.id == user.id && !isGuestUser) {
                 uploadsState.replace(result)
                 publishUploads()
             }
