@@ -2,6 +2,9 @@ package com.alananasss.kittytune.ui.widget
 
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
+import android.content.BroadcastReceiver
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.Context
 import android.widget.RemoteViews
 import androidx.compose.runtime.Composable
@@ -127,11 +130,31 @@ class PetWidget : GlanceAppWidget() {
         private var lastSignature: String? = null
         private var connectObserver: Job? = null
         private val refreshLock = Mutex()
+        private var watchingScreen = false
+        private val screenReceiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                when (intent.action) {
+                    Intent.ACTION_SCREEN_OFF -> stopBeatSync()
+                    Intent.ACTION_SCREEN_ON -> refresh(context.applicationContext, reroll = false)
+                }
+            }
+        }
 
         fun observeConnectIfPresent(context: Context) {
             val appContext = context.applicationContext
             val component = ComponentName(appContext, PetWidgetReceiver::class.java)
             val present = AppWidgetManager.getInstance(appContext).getAppWidgetIds(component).isNotEmpty()
+            if (present != watchingScreen) {
+                if (present) {
+                    val filter = IntentFilter(Intent.ACTION_SCREEN_OFF).apply { addAction(Intent.ACTION_SCREEN_ON) }
+                    androidx.core.content.ContextCompat.registerReceiver(
+                        appContext, screenReceiver, filter, androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED
+                    )
+                } else {
+                    appContext.unregisterReceiver(screenReceiver)
+                }
+                watchingScreen = present
+            }
             ConnectManager.setPetWidgetPresent(present)
             if (!present) {
                 stopBeatSync()
@@ -227,7 +250,8 @@ class PetWidget : GlanceAppWidget() {
                 }
                 widget.update(appContext, id)
             }
-            if (playing && track != null && deviceId == null) startBeatSync(appContext, track.id, beat)
+            val interactive = appContext.getSystemService(android.os.PowerManager::class.java)?.isInteractive != false
+            if (playing && track != null && deviceId == null && interactive) startBeatSync(appContext, track.id, beat)
             else stopBeatSync()
             // A rare moment only counts when it can actually be seen (fed, not sleeping).
             rolled?.takeIf { it.isRare && !playing }?.let { PetConfig.addRareSeen(appContext, it) }

@@ -232,10 +232,30 @@ object MessagesRepository {
 
     internal fun setUnread(count: Int) { _unread.value = count }
 
-    suspend fun refreshUnread(): Int {
+    private val unreadRequests = java.util.concurrent.ConcurrentHashMap<Long, kotlinx.coroutines.CompletableDeferred<List<ApiConversation>>>()
+
+    // Coalesce only overlapping reads for the same account. A read after a
+    // mutation must still hit the server, even if polling just completed.
+    internal suspend fun unreadForAccount(myId: Long): List<ApiConversation> {
+        val request = kotlinx.coroutines.CompletableDeferred<List<ApiConversation>>()
+        val existing = unreadRequests.putIfAbsent(myId, request)
+        if (existing != null) return existing.await()
+        try {
+            val result = withContext(Dispatchers.IO) { api.getUnreadConversations().collection.orEmpty() }
+            request.complete(result)
+            return result
+        } catch (e: Throwable) {
+            request.completeExceptionally(e)
+            throw e
+        } finally {
+            unreadRequests.remove(myId, request)
+        }
+    }
+
+    suspend fun refreshUnread(myId: Long? = null): Int {
         val count = withContext(Dispatchers.IO) {
             runCatching {
-                api.getUnreadConversations().collection.orEmpty()
+                (if (myId == null) api.getUnreadConversations().collection.orEmpty() else unreadForAccount(myId))
                     .distinctBy { it.id?.trim()?.takeIf(String::isNotEmpty) ?: System.identityHashCode(it).toString() }
                     .size
             }.getOrNull()

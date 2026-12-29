@@ -20,7 +20,6 @@ import android.content.ContextWrapper
 import android.content.SharedPreferences
 import android.net.Uri
 import android.view.HapticFeedbackConstants
-import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
@@ -920,20 +919,6 @@ fun PlayerScreen(
             }
         }
 
-        // The "keep screen on when the player is expanded" behaviour: the window holds
-        // FLAG_KEEP_SCREEN_ON while the player is up and actually playing, and releases
-        // it as soon as either condition stops holding.
-        val keepScreenOnEnabled = remember { prefs.getKeepScreenOn() }
-        val view = androidx.compose.ui.platform.LocalView.current
-        androidx.compose.runtime.DisposableEffect(viewModel.uiIsPlaying, keepScreenOnEnabled) {
-            val window = (view.context as? android.app.Activity)?.window
-            if (window != null && keepScreenOnEnabled && viewModel.uiIsPlaying) {
-                window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            }
-            onDispose {
-                window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            }
-        }
 
         androidx.compose.animation.AnimatedVisibility(
             visible = djState.isActive,
@@ -1049,15 +1034,6 @@ fun NewPlayerScreen(
 
     val context = LocalContext.current
     val prefs = remember { PlayerPreferences(context) }
-    DisposableEffect(viewModel.showInlineLyrics) {
-        val activity = context.findActivity()
-        if (viewModel.showInlineLyrics) {
-            activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        }
-        onDispose {
-            activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        }
-    }
     val backgroundStyle = viewModel.fullPlayerBgStyle
     val fadeUiEnabled by prefs.getAnimatedCoversFadeUiFlow().collectAsState(initial = prefs.getAnimatedCoversFadeUiEnabled())
     val musicVideo = rememberMusicVideo(viewModel, covered = viewModel.showLyricsSheet || viewModel.showNightScreen)
@@ -11572,15 +11548,6 @@ fun OldPlayerScreen(
 
     val context = LocalContext.current
     val prefs = remember { PlayerPreferences(context) }
-    DisposableEffect(viewModel.showInlineLyrics) {
-        val activity = context.findActivity()
-        if (viewModel.showInlineLyrics) {
-            activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        }
-        onDispose {
-            activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        }
-    }
     val backgroundStyle = viewModel.fullPlayerBgStyle
     val fadeUiEnabled by prefs.getAnimatedCoversFadeUiFlow().collectAsState(initial = prefs.getAnimatedCoversFadeUiEnabled())
     val musicVideo = rememberMusicVideo(viewModel, covered = viewModel.showLyricsSheet || viewModel.showNightScreen)

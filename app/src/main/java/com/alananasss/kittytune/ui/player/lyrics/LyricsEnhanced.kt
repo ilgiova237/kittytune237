@@ -43,6 +43,7 @@ import com.mocharealm.accompanist.lyrics.core.model.karaoke.KaraokeLine
 import com.mocharealm.accompanist.lyrics.core.model.karaoke.KaraokeSyllable
 import com.mocharealm.accompanist.lyrics.core.model.synced.SyncedLine
 import com.alananasss.kittytune.ui.player.lyrics.accompanist.KaraokeLyricsView
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlin.math.roundToLong
@@ -128,7 +129,12 @@ fun LyricsEnhancedView(
         if (isRemote) {
             while (isActive) {
                 playbackPositionMs.longValue = viewModel.remotePositionForLyrics()
-                if (viewModel.uiIsPlaying) withFrameNanos { } else delay(50L)
+                if (viewModel.uiIsPlaying) withFrameNanos { } else {
+                    val position = playbackPositionMs.longValue
+                    androidx.compose.runtime.snapshotFlow {
+                        viewModel.uiIsPlaying || viewModel.remotePositionForLyrics() != position
+                    }.first { it }
+                }
             }
             return@LaunchedEffect
         }
@@ -158,7 +164,14 @@ fun LyricsEnhancedView(
                 if (playbackPositionMs.longValue != rawPosition) {
                     playbackPositionMs.longValue = rawPosition
                 }
-                delay(if (isSliderActive) 16L else 50L)
+                if (isSliderActive || viewModel.uiIsPlaying) {
+                    delay(if (isSliderActive) 16L else 50L)
+                } else {
+                    val position = viewModel.uiCurrentPosition
+                    androidx.compose.runtime.snapshotFlow {
+                        viewModel.uiIsPlaying || viewModel.isScrubbing || viewModel.uiCurrentPosition != position
+                    }.first { it }
+                }
             } else {
                 val frameNanos = withFrameNanos { frameTimeNanos -> frameTimeNanos }
 

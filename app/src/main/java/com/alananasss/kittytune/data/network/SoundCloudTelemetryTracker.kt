@@ -456,7 +456,7 @@ object SoundCloudTelemetryTracker {
             "event-id" to UUID.randomUUID().toString(),
             "payload" to payload
         )
-        enqueue(gson.toJson(event))
+        enqueue(gson.toJson(event), action == "checkpoint")
         appendLog(
             LogEntry(
                 timestamp = now,
@@ -667,9 +667,17 @@ object SoundCloudTelemetryTracker {
 
     // ---------------------------------------------------------------- queue and delivery
 
-    private fun enqueue(json: String) {
+    private fun enqueue(json: String, checkpoint: Boolean) {
         journal?.enqueue(json)
-        flushSoon(FLUSH_DELAY_MS)
+        // Let two ordinary checkpoints share a request, without extending an
+        // existing deadline. Pause/skip still schedule immediate delivery.
+        if (checkpoint) {
+            synchronized(lock) {
+                if (flushJob?.isActive != true) flushSoon(CHECKPOINT_INTERVAL_MS + FLUSH_DELAY_MS)
+            }
+        } else {
+            flushSoon(FLUSH_DELAY_MS)
+        }
     }
 
     private fun flushSoon(delayMs: Long) {

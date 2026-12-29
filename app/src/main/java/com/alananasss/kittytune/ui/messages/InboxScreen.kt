@@ -53,6 +53,7 @@ import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.ripple
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -234,14 +235,21 @@ fun InboxScreen(
             }
         if (gen == reloadGeneration) loading = false
         // Counted by SoundCloud: an unread conversation can be past the first page.
-        MessagesRepository.refreshUnread()
+        MessagesRepository.refreshUnread(myId)
     }
 
-    LaunchedEffect(myId) {
-        reload(quiet = false)
-        while (true) {
-            delay(20_000)
-            reload(quiet = true)
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    LaunchedEffect(myId, owner) {
+        owner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            try {
+                reload(quiet = conversations.isNotEmpty())
+                while (true) {
+                    delay(20_000)
+                    reload(quiet = true)
+                }
+            } finally {
+                loading = false
+            }
         }
     }
 

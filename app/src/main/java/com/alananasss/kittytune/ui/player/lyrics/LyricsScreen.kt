@@ -164,13 +164,6 @@ fun LyricsScreen(
     }
 
     val context = LocalContext.current
-    val activity = context as? android.app.Activity
-    DisposableEffect(Unit) {
-        activity?.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        onDispose {
-            activity?.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        }
-    }
     val backgroundStyle = viewModel.fullPlayerBgStyle
     val musicVideo = rememberMusicVideo(viewModel)
 

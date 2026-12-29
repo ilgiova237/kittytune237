@@ -230,7 +230,7 @@ class PlaybackService : MediaLibraryService() {
                         remotePlayer
                     }
                     if (session.player !== activePlayer) session.player = activePlayer
-                    setRemoteWakeLock(peer?.isPlaying == true)
+                    setRemoteWakeLock(peer?.connected == true && peer.isPlaying)
                     syncPeriodicPositionTicker()
                     requestUpdate(delayed = false)
                 }
@@ -436,7 +436,10 @@ class PlaybackService : MediaLibraryService() {
                 wearPositionSyncJob = serviceScope.launch {
                     while (isActive) {
                         delay(10_000L) // 10-second throttled position sync ticker
-                        com.alananasss.kittytune.wear.WearableStatePublisher.publishCurrentState(this@PlaybackService, immediate = true)
+                        val target = ConnectManager.selectedDevice.value
+                    val peer = target?.let { ConnectManager.peers.value[it] }
+                    setRemoteWakeLock(peer?.connected == true && peer.isPlaying)
+                    com.alananasss.kittytune.wear.WearableStatePublisher.publishPositionIfConnected(this@PlaybackService)
                     }
                 }
             }
@@ -446,14 +449,13 @@ class PlaybackService : MediaLibraryService() {
         }
     }
 
-    @android.annotation.SuppressLint("WakelockTimeout")
     private fun setRemoteWakeLock(playing: Boolean) {
-        if (playing && remoteWakeLock == null) {
+        if (playing && remoteWakeLock?.isHeld != true) {
             remoteWakeLock = getSystemService(PowerManager::class.java)
                 ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "$packageName:connect")
-                ?.apply { acquire() }
+                ?.apply { setReferenceCounted(false); acquire(10 * 60_000L) }
         } else if (!playing) {
-            remoteWakeLock?.release()
+            remoteWakeLock?.takeIf { it.isHeld }?.release()
             remoteWakeLock = null
         }
     }
@@ -677,6 +679,7 @@ class PlaybackService : MediaLibraryService() {
             // tracks that simply have no lyrics. A track change resets the attempt.
             var networkFetchAttemptedForMediaId: String? = null
         var timeline: com.alananasss.kittytune.data.auto.AndroidAutoLyrics.Timeline? = null
+        var cacheCheckedFor: Pair<String, String>? = null
 
             while (serviceScope.isActive && generation == automotiveLyricsGeneration) {
                 val currentTrack = MusicManager.currentTrack
@@ -690,6 +693,8 @@ class PlaybackService : MediaLibraryService() {
                 if (mediaId != currentMediaId) {
                     currentMediaId = mediaId
                     timeline = null
+                    cacheCheckedFor = null
+                    networkFetchAttemptedForMediaId = null
                     originalSubtitle = currentTrack.displayArtist.ifBlank { currentTrack.user?.username ?: getString(R.string.unknown_artist) }
                     lastSegmentKey = null
                     lastSubtitle = null
@@ -697,8 +702,14 @@ class PlaybackService : MediaLibraryService() {
 
                 var lines = MusicManager.currentLyricsFlow.value
                 if (lines.isEmpty()) {
-                    val cached = LyricsCache.get(currentTrack.id, prefs.getLyricsProvider().name)
-                        ?.takeIf { it.lines.isNotEmpty() } ?: LyricsCache.get(currentTrack.id, null)
+                    val preference = prefs.getLyricsProvider().name
+                    val cached = if (cacheCheckedFor?.first == mediaId && cacheCheckedFor?.second == preference) null else {
+                        cacheCheckedFor = mediaId to preference
+                        withContext(Dispatchers.IO) {
+                            LyricsCache.get(currentTrack.id, preference)?.takeIf { it.lines.isNotEmpty() } ?: LyricsCache.get(currentTrack.id, null)
+                        }
+                    }
+                    if (MusicManager.currentTrack?.id != currentTrack.id) continue
                     if (cached != null && cached.found && cached.lines.isNotEmpty()) {
                         MusicManager.currentLyricsFlow.value = cached.lines
                         lines = cached.lines

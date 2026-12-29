@@ -60,24 +60,27 @@ class SilenceDetectorAudioProcessor(
         if (!inputBuffer.hasRemaining()) {
             return
         }
+        inspect(inputBuffer, sampleRate, channelCount)
+        replaceOutputBuffer(inputBuffer.remaining()).put(inputBuffer).flip()
+    }
+
+    // Synchronous, absolute reads only. The normalizer owns and forwards this buffer.
+    internal fun inspect(inputBuffer: ByteBuffer, rate: Int, channels: Int) {
+        sampleRate = rate
+        channelCount = channels
         // Bit-Perfect on a USB DAC: silence skipping is suspended - the track plays
         // exactly as authored (a skipped "silent" lead-in would shift every beat cue
         // and break bit-exactness of the stream).
         if (!com.alananasss.kittytune.audio.AudioRoutingMatrix.isRouted(com.alananasss.kittytune.audio.AudioStage.SILENCE_SKIP)) {
             clearSilenceState()
-            val out = replaceOutputBuffer(inputBuffer.remaining())
-            out.put(inputBuffer)
-            out.flip()
             return
         }
         if (instantModeEnabled && sampleRate > 0 && channelCount > 0) {
-            detectSilence(inputBuffer)
+            val order = inputBuffer.order()
+            try { detectSilence(inputBuffer) } finally { inputBuffer.order(order) }
         } else {
             clearSilenceState()
         }
-        val out = replaceOutputBuffer(inputBuffer.remaining())
-        out.put(inputBuffer)
-        out.flip()
     }
 
     private fun detectSilence(inputBuffer: ByteBuffer) {

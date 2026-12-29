@@ -44,7 +44,8 @@ class BitPerfectContainerAudioProcessor : BaseAudioProcessor() {
                 )
             }
         }
-        return inputAudioFormat
+        // The negotiated format is unchanged. Let the sink omit this stage.
+        return AudioProcessor.AudioFormat.NOT_SET
     }
 
     override fun queueInput(inputBuffer: ByteBuffer) {

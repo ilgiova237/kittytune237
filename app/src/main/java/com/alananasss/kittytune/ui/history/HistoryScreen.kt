@@ -73,6 +73,9 @@ fun HistoryScreen(
     var showClearDialog by remember { mutableStateOf(false) }
 
     val currentTab = historyViewModel.selectedTab
+    LaunchedEffect(currentTab, historyViewModel) {
+        if (currentTab == HistoryTab.CONTEXTS) historyViewModel.showContexts()
+    }
     val displayedTracks = historyViewModel.displayedTracks
     val displayedContexts = historyViewModel.displayedContexts
 

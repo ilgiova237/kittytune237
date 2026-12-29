@@ -16,9 +16,24 @@ import java.nio.ByteBuffer
 class PlayerEffectsAudioProcessor(
     private val effects: Array<BypassableAudioProcessor>,
     private val deck: FxDeck? = null,
+    // Only the live deck guarantees that all toggles arrive via beginBlock.
+    private val deckControlsToggles: Boolean = false,
 ) : BaseAudioProcessor() {
     private val pendingActive = BooleanArray(effects.size)
     private val active = BooleanArray(effects.size)
+    private val enabledIndices = IntArray(effects.size)
+    private var enabledCount = 0
+    private var indexedState: Any? = null
+
+    private fun refreshEnabled() {
+        val state = if (deckControlsToggles) deck?.appliedEffects else null
+        if (state != null && state === indexedState) return
+        enabledCount = 0
+        for (i in effects.indices) {
+            if (active[i] && effects[i].effectEnabled) enabledIndices[enabledCount++] = i
+        }
+        indexedState = state
+    }
 
     // Android's standard quad, 5.1 and 7.1 layouts have paired fronts and
     // surrounds. Never mix center/LFE as though they were another stereo pair.
@@ -75,15 +90,12 @@ class PlayerEffectsAudioProcessor(
 
     private fun processBlock(inputBuffer: ByteBuffer): ByteBuffer {
         var pcm = inputBuffer
-        for (i in effects.indices) {
-            val effect = effects[i]
-            if (active[i] && effect.effectEnabled) {
-                effect.queueInput(pcm)
-                // All BypassableAudioProcessor effects consume one complete block and emit it
-                // synchronously. Keep this invariant explicit if an effect changes in the future.
-                check(!pcm.hasRemaining())
-                pcm = effect.output
-            }
+        refreshEnabled()
+        for (slot in 0 until enabledCount) {
+            val effect = effects[enabledIndices[slot]]
+            effect.queueInput(pcm)
+            check(!pcm.hasRemaining())
+            pcm = effect.output
         }
         return pcm
     }
@@ -147,12 +159,14 @@ class PlayerEffectsAudioProcessor(
                 }
             }
         }
+        indexedState = null
         pendingActive.copyInto(active)
         effects.forEach { it.flush(streamMetadata) }
     }
 
     override fun onReset() {
         clearPairs()
+        indexedState = null
         active.fill(false)
         pendingActive.fill(false)
         effects.forEach { it.reset() }

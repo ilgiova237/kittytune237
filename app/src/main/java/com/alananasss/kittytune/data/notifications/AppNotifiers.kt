@@ -81,8 +81,7 @@ object AppNotifiers {
     }
 
     private suspend fun checkMessages(context: Context, prefs: PlayerPreferences, myId: Long) {
-        val api = RetrofitClient.create(context)
-        val unread = withContext(Dispatchers.IO) { api.getUnreadConversations() }.collection.orEmpty()
+        val unread = MessagesRepository.unreadForAccount(myId)
         MessagesRepository.setUnread(
             unread.distinctBy { it.id?.trim()?.takeIf(String::isNotEmpty) ?: System.identityHashCode(it).toString() }.size
         )

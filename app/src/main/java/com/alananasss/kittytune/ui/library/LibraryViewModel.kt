@@ -97,6 +97,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
 
     private var _allItems by mutableStateOf<List<LibraryItem>>(emptyList(), referentialEqualityPolicy())
     private var lastFullLoadMs: Long = 0L
+    private var uploadJob: Job? = null
     private var loadJob: Job? = null
 
     var currentFolderId by mutableStateOf<Long?>(null)
@@ -831,6 +832,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         val token = tokenManager.getAccessToken()
         if (isGuestUser || token.isNullOrEmpty()) {
             loadJob?.cancel()
+            uploadJob?.cancel()
             lastFullLoadMs = 0L
         }
         if (!isGuestUser && token.isNullOrEmpty()) {
@@ -880,6 +882,33 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
 
     private suspend fun loadOnlineData(user: User, forceRefresh: Boolean = false) {
         DownloadManager.refreshFollowings(force = forceRefresh)
+        uploadJob?.cancel()
+        uploadJob = viewModelScope.launch {
+            val result = try {
+                withContext(Dispatchers.IO) {
+                    val page = api.getUserTracks(user.id, limit = 50)
+                    val tracks = page.collection.filterNotNull().toMutableList()
+                    val visited = HashSet<String>()
+                    var next = page.next_href
+                    while (next != null && visited.size < 5) {
+                        val url = next ?: break
+                        if (!visited.add(url)) return@withContext null
+                        val more = api.getUserTracksNextPage(url)
+                        tracks.addAll(more.collection.filterNotNull())
+                        next = more.next_href
+                    }
+                    tracks
+                }
+            } catch (e: Exception) {
+                currentCoroutineContext().ensureActive()
+                Log.e("LibraryVM", "Failed to fetch uploaded tracks", e)
+                null
+            }
+            if (result != null && userProfile?.id == user.id && !isGuestUser) {
+                uploadsState.replace(result)
+                publishUploads()
+            }
+        }
         kotlinx.coroutines.coroutineScope {
             try {
                 withContext(Dispatchers.IO) {
@@ -901,37 +930,9 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                             MyPlaylistsAndReposts() to false
                         }
                     }
-                    val uploadedTracksDeferred = async {
-                        val tracks = mutableListOf<Track>()
-                        try {
-                            val firstPage = api.getUserTracks(user.id, limit = 50)
-                            tracks.addAll(firstPage.collection.filterNotNull())
-                            var nextUrl = firstPage.next_href
-                            val pages = LibraryPageGuard()
-                            while (nextUrl != null && pages.count < 5) {
-                                pages.visit(nextUrl)
-                                val nextPage = api.getUserTracksNextPage(nextUrl)
-                                tracks.addAll(nextPage.collection.filterNotNull())
-                                nextUrl = nextPage.next_href
-                            }
-                        } catch (e: Exception) {
-                            currentCoroutineContext().ensureActive()
-                            Log.e("LibraryVM", "Failed to fetch uploaded tracks", e)
-                            return@async null
-                        }
-                        tracks
-                    }
                     val (likedResponse, likesComplete) = likedPlaylistsDeferred.await()
                     val (postsResponse, postsComplete) = myPostsDeferred.await()
                     val createdResponse = postsResponse.created.map { it.playlist }
-                    // Never replace a complete offline cache with a failed or partial response.
-                    uploadedTracksDeferred.await()?.let { uploadedResponse ->
-                        withContext(Dispatchers.Main) {
-                            uploadsState.replace(uploadedResponse)
-                            publishUploads()
-                        }
-                    }
-
                     // Resolve local cover overrides from one Room snapshot, not one query per card.
                     val localPlaylistsById = try {
                         db.getAllPlaylistsList().associateBy { it.id }

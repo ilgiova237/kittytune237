@@ -460,9 +460,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
 
     fun toggleHaptics(enabled: Boolean? = null) {
         val newState = enabled ?: !isHapticsEnabled
+        val changed = isHapticsEnabled != newState
         isHapticsEnabled = newState
         playerPrefs.setHapticsEnabled(newState)
         com.alananasss.kittytune.audio.haptics.PlayerHapticManager.getInstance(context).setHapticsEnabled(newState)
+        if (changed) feedHapticBeatGrid(if (newState) currentTrack else null, resume = true)
     }
 
     fun updateHapticsStrength(strength: Float) {
@@ -1498,6 +1500,16 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
         player.volume = target.coerceIn(0f, 1f)
     }
 
+    private fun loadSelectionLyrics(track: Track) {
+        val prior = automaticLyricsTrack
+        if (prior != null && prior.playbackKey() == track.playbackKey() &&
+            prior.title == track.title && prior.displayArtist == track.displayArtist &&
+            prior.actualDurationMs == track.actualDurationMs && lyricsJob?.isActive == true
+        ) return
+        loadLyrics(track)
+    }
+
+    private var automaticLyricsTrack: Track? = null
     private var lyricsJob: Job? = null
 
     /** Resolves the *next* track's lyrics while this one plays, so they are up the instant it starts. */
@@ -2382,7 +2394,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
 
             viewModelScope.launch {
                 isLiked = LikeRepository.isTrackLiked(finalTrack.id)
-                loadLyrics(finalTrack)
+                loadSelectionLyrics(finalTrack)
                 AchievementManager.checkTrackNameSecret(finalTrack.title ?: "")
 
                 if (finalTrack.localArtworkUri == null && finalTrack.isSoundCloudCatalogTrack &&
@@ -3385,6 +3397,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
         val track = displayedTrack?.let {
             if (isRemotePlayback && uiDuration > it.actualDurationMs) it.copy(fullDuration = uiDuration) else it
         }
+        automaticLyricsTrack = track
+        lyricOptionsJob?.cancel()
         lyricsJob?.cancel()
         lyricsPrefetchJob?.cancel()
         lyricsSync = com.alananasss.kittytune.data.LyricsSync.NONE
@@ -3543,7 +3557,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
         val tr = uiCurrentTrack
         if (tr != null) {
             refineLyricVoices(tr)
-            if (preloadOptions) searchLyricsInBackground(tr, manualSearchQuery)
+            // The picker loads alternatives on demand. Only prefetch when an
+            // automatic search could still improve the timing of the lyrics.
+            if (preloadOptions && !payload.noLyrics &&
+                LyricsMatcher.syncTier(payload.lines, payload.plain) < LyricsMatcher.SYNC_TIER_WORD
+            ) searchLyricsInBackground(tr, manualSearchQuery)
         }
     }
 
@@ -4308,11 +4326,15 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
      * Runs the search-by-hand for [track] in the background once its lyrics are settled, so the manual search
      * opens on results already there instead of starting from nothing.
      */
+    private var lyricOptionsJob: Job? = null
     private fun searchLyricsInBackground(track: Track, query: String) {
-        viewModelScope.launch {
-            lyricsJob?.join()
+        lyricOptionsJob?.cancel()
+        val source = lyricsJob
+        lyricOptionsJob = viewModelScope.launch {
+            source?.join()
             delay(600L)
-            if (uiCurrentTrack?.id != track.id) return@launch
+            if (source !== lyricsJob || uiCurrentTrack?.playbackKey() != track.playbackKey() ||
+                hasManualLyricsSelection || isSearchingLyrics) return@launch
             if (lyricSearchTrackId == track.id &&
                 (isManualSearchLoading || unifiedLyricSearchResults.isNotEmpty())) return@launch
             startManualLyricsSearch(query, ManualLyricsSearch.ALL) { target -> upgradeToSyncedLyrics(track, target) }
@@ -6162,7 +6184,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
         cachePlayerArtwork(trackToPlay)
         djFlowController.onTrackChanged(trackToPlay)
         feedHapticBeatGrid(trackToPlay)
-        djFlowController.onQueueUpdated(_queue.toList(), currentQueueIndex)
+        djFlowController.onQueueUpdated(CopyOnWriteArrayList(_queue), currentQueueIndex)
         val intent = Intent(context, PlaybackService::class.java).apply { action = PlaybackService.ACTION_FORCE_UPDATE }
         startServiceSafe(context, intent)
 
@@ -6237,7 +6259,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
                 cachePlayerArtwork(finalTrack)
             }
             isLiked = LikeRepository.isTrackLiked(finalTrack.id)
-            loadLyrics(finalTrack)
+            loadSelectionLyrics(finalTrack)
             AchievementManager.checkTrackNameSecret(finalTrack.title ?: "")
             saveStateAsync(saveQueue = false)
 
@@ -6311,7 +6333,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
      */
     private var hapticLookup: Job? = null
 
-    private fun feedHapticBeatGrid(track: Track?) {
+    private fun feedHapticBeatGrid(track: Track?, resume: Boolean = false) {
         hapticLookup?.cancel()
         val haptics = com.alananasss.kittytune.audio.haptics.PlayerHapticManager.getInstance(context)
         if (track == null) {
@@ -6319,7 +6341,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
             return
         }
         haptics.clearTrackBeatGrid()
-        haptics.onPositionDiscontinuity(0L)
+        if (!isHapticsEnabled) return
+        haptics.onPositionDiscontinuity(if (resume) currentPosition else 0L)
         hapticLookup = viewModelScope.launch(Dispatchers.IO) {
             val info = try {
                 AppDatabase.getDatabase(context).beatInfoDao().getBeatInfo(track.id.toString())
@@ -6330,7 +6353,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
 
             val trust = info.gridTrust
             withContext(Dispatchers.Main) {
-                if (currentTrack?.playbackKey() != track.playbackKey()) return@withContext
+                if (!isHapticsEnabled || currentTrack?.playbackKey() != track.playbackKey()) return@withContext
                 haptics.onTrackBeatGrid(
                     bpm = info.bpm,
                     anchorMs = info.trustedAnchorMs,
@@ -9121,12 +9144,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
                 }
             }
         }
-        val t = currentTrack
-        val p = currentPosition
-        val c = currentContext
-        val s = shuffleEnabled
-        val r = repeatMode
         if (savePositionOnly) {
+            val p = currentPosition
             viewModelScope.launch(Dispatchers.IO) { try { playerPrefs.savePosition(p) } catch (_: Throwable) {} }
             return
         }
@@ -9149,7 +9168,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
             val queueSnapshot = _queue.iterator()
             withContext(Dispatchers.IO) {
                 try {
-                    playerPrefs.savePlaybackState(freshT, freshP, queueSnapshot.asSequence().toList(), freshC, freshS, freshR, freshIndex)
+                    playerPrefs.savePlaybackState(freshT, freshP, playerPrefs.snapshotForSave(queueSnapshot), freshC, freshS, freshR, freshIndex)
                 } catch (_: Throwable) {}
             }
         }
@@ -9162,6 +9181,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
             val isGuest = tokenManager.isGuestMode()
             var lastSaveTime = System.currentTimeMillis()
             var lastAutomixCheckTime = 0L
+            var albumTrack: Track? = null
+            var albumNext: Track? = null
+            var sameAlbum = false
             // Playtime is counted in seconds, so it has to follow the clock rather than the
             // loop: the tick rate varies from 40 ms to 500 ms, and adding 1 per tick counted
             // 25 seconds per second in DJ mode and 2 outside it.
@@ -9205,7 +9227,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
                         val crossfadeEnabled = crossfadeEnabledCached && !lyricsEditorHold
                         val automixEnabled = automixEnabledCached && !lyricsEditorHold
                         val crossfadeMs = crossfadeMsCached
-                        val exoDur = if (MusicManager.player.duration > 0) MusicManager.player.duration else 0L
+                        val exoDur = MusicManager.player.duration.coerceAtLeast(0L)
                         val trackDur = currentTrack?.actualDurationMs ?: 0L
                         if (exoDur > 45_000L && trackDur <= 45_000L) {
                             healSnippetDurationIfNeeded(exoDur)
@@ -9224,13 +9246,17 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
                         val nextTrack = if (nextIdx in _queue.indices) _queue[nextIdx] else if (repeatMode == RepeatMode.ALL && _queue.isNotEmpty()) _queue[0] else null
 
                         val isGaplessAlbum = gaplessCached && currTrack != null && nextTrack != null && run {
+                            if (currTrack === albumTrack && nextTrack === albumNext) return@run sameAlbum
+                            albumTrack = currTrack
+                            albumNext = nextTrack
                             val currAlbum = currTrack.publisherMetadata?.albumTitle?.takeIf { it.isNotBlank() }
                                 ?: currTrack.publisherMetadata?.releaseTitle?.takeIf { it.isNotBlank() }
                                 ?: currTrack.publisherMetadata?.albumId?.takeIf { it.isNotBlank() }
                             val nextAlbum = nextTrack.publisherMetadata?.albumTitle?.takeIf { it.isNotBlank() }
                                 ?: nextTrack.publisherMetadata?.releaseTitle?.takeIf { it.isNotBlank() }
                                 ?: nextTrack.publisherMetadata?.albumId?.takeIf { it.isNotBlank() }
-                            currAlbum != null && currAlbum == nextAlbum
+                            sameAlbum = currAlbum != null && currAlbum == nextAlbum
+                            sameAlbum
                         }
 
                         val isDjFlowActive = djFlowController.flowState.value.isActive
@@ -9614,7 +9640,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
                             }
                             if (cleanTrack.localArtworkUri != null) updateQueueArtwork(currentQueueIndex, cleanTrack)
                             val currentPlayerMediaId = MusicManager.player.currentMediaItem?.mediaId
-                            if (currentPlayerMediaId == cleanTrack.id.toString()) {
+                            if (currentPlayerMediaId == cleanTrack.id.toString() ||
+                                (cleanTrack.source == "youtube" && currentPlayerMediaId == "yt_" + cleanTrack.id)
+                            ) {
                                 isPlaying = MusicManager.player.isPlaying; duration =
                                     MusicManager.player.duration.coerceAtLeast(
                                         cleanTrack.actualDurationMs
@@ -9980,10 +10008,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
 
             var resolvedUrl: String? = null
             var offlineKeySetId: ByteArray? = null
+            var noLocalEntry = false
 
             try {
                 val db = com.alananasss.kittytune.data.local.AppDatabase.getDatabase(context).downloadDao()
                 val localTrack = db.getTrack(trackToPlay.id)?.takeIf { it.matchesPlayback(trackToPlay) }
+                noLocalEntry = localTrack == null
                 val savedAudio = localTrack?.let { com.alananasss.kittytune.data.DownloadHealth.playablePath(context, it) }
                 if (savedAudio != null) {
                     if (savedAudio.startsWith("exo_cache://")) {
@@ -10006,7 +10036,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
                 for (attempt in 0..2) {
                     if (attempt > 0) delay(1_200L * attempt)
                     resolvedStream = try {
-                        StreamResolver.resolveStreamWithDrm(context, trackToPlay)
+                        StreamResolver.resolveStreamWithDrm(context, trackToPlay, checkLocal = !noLocalEntry || attempt > 0)
                     } catch (cancelled: kotlinx.coroutines.CancellationException) {
                         throw cancelled
                     } catch (e: Exception) {
@@ -10378,8 +10408,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
 
         preloadJob = viewModelScope.launch(Dispatchers.IO) {
             try {
-                val db = com.alananasss.kittytune.data.local.AppDatabase.getDatabase(context).downloadDao()
-                val localTrack = db.getTrack(nextTrack.id)?.takeIf { it.matchesPlayback(nextTrack) }
+                val localTrack = findLocalTrack(nextTrack)
                 val savedAudio = localTrack?.let { com.alananasss.kittytune.data.DownloadHealth.playablePath(context, it) }
                 val nextNeedsHydration = nextTrack.user == null ||
                     nextTrack.user?.id == 0L ||
@@ -10419,7 +10448,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
                 var soundCloudPreset: String? = null
                 var isDrmStream = false
                 if (resolvedUrl == null) {
-                    val resolved = StreamResolver.resolveStreamWithDrm(context, nextTrack)
+                    val resolved = StreamResolver.resolveStreamWithDrm(context, nextTrack, checkLocal = localTrack != null)
                     resolvedUrl = resolved?.url
                     resolvedMimeType = resolved?.mimeType
                     soundCloudPreset = resolved?.soundCloudPreset

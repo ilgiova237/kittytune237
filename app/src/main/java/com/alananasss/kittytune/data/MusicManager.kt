@@ -739,6 +739,7 @@ object MusicManager {
             var lastBitPerfect = false
             UsbAudioManager.isEffectsSuspendedByBitPerfect.collect { suspended ->
                 if (suspended && !lastBitPerfect) {
+                    appContext?.let { com.alananasss.kittytune.audio.normalization.LoudnessPreAnalyzer.prepare(it, emptyList()) }
                     if (isTransitionRunning()) {
                         Log.i("MusicManager", "Bit-Perfect engaged mid-crossfade: cancelling the automix transition")
                         try { cancelCrossfade() } catch (_: Exception) {}
@@ -973,7 +974,8 @@ object MusicManager {
                             val bitPerfectContainerProc = BitPerfectContainerAudioProcessor()
 
                             val dspList = arrayOf<androidx.media3.common.audio.AudioProcessor>(
-                                normalizerProcessors[index], silenceProc, aiDetectionProcessors[index], hapticProc,
+                                normalizerProcessors[index].also { it.silenceDetector = silenceProc },
+                                aiDetectionProcessors[index], hapticProc,
                                 liveBeatProcessors[index], duckProc, stemProc, mixSweepProc, equalizerProcessors[index],
                                 com.alananasss.kittytune.ui.player.audio.PlayerEffectsAudioProcessor(arrayOf(
                                     vocalRemoverProcessors[index], vocalBoostProcessors[index], tapeSaturationProcessors[index],
@@ -987,7 +989,7 @@ object MusicManager {
                                     earrapeProcessors[index], monoProcessors[index], vinylLoFiProcessors[index],
                                     gramophoneProcessors[index], megaphoneProcessors[index], chiptuneProcessors[index],
                                     vintageMp3Processors[index]
-                                ), fxDecks[index]), safetyLimiterProcessors[index]
+                                ), fxDecks[index], deckControlsToggles = true), safetyLimiterProcessors[index]
                             )
 
                             return DefaultAudioSink.Builder(context)
@@ -1137,6 +1139,12 @@ object MusicManager {
         }
 
         override fun onEvents(player: Player, events: Player.Events) {
+                if (events.containsAny(Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_TIMELINE_CHANGED)) {
+                    // Unknown and custom schemes can resolve to network streams.
+                    val uri = player.currentMediaItem?.localConfiguration?.uri
+                    val local = uri?.scheme == "file" || uri?.scheme == "android.resource"
+                    (player as? ExoPlayer)?.setWakeMode(if (local) C.WAKE_MODE_LOCAL else C.WAKE_MODE_NETWORK)
+                }
             if (activePlayerIndex == playerIndex + 1 &&
                 events.containsAny(Player.EVENT_TRACKS_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION)
             ) {
@@ -1954,6 +1962,9 @@ object MusicManager {
     }
 
     fun applyEffects(state: AudioEffectsState) {
+        if (lastEffectsState?.isNormalizationEnabled == true && !state.isNormalizationEnabled) {
+            appContext?.let { com.alananasss.kittytune.audio.normalization.LoudnessPreAnalyzer.prepare(it, emptyList()) }
+        }
         lastEffectsState = state
         if (isTransitionRunning()) {
             // While a transition is running, don't disturb the deck parameters

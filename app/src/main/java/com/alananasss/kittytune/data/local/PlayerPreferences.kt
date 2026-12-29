@@ -2852,9 +2852,29 @@ class PlayerPreferences(context: Context) {
     fun setSavePositionEnabled(enabled: Boolean) = prefs.edit { putBoolean(KEY_SAVE_POSITION, enabled) }
 
     fun savePosition(position: Long) {
-        if (getSavePositionEnabled()) {
+        if (getSavePositionEnabled() && prefs.getLong(KEY_POSITION, Long.MIN_VALUE) != position) {
             prefs.edit { putLong(KEY_POSITION, position) }
         }
+    }
+
+    // A CopyOnWriteArrayList iterator pins the exact selection-time snapshot.
+    // Avoid allocating an entire queue for a position or playback-mode change.
+    internal fun snapshotForSave(items: Iterator<Track>): List<Track> {
+        val previous = synchronized(queueLock) { lastWrittenQueue }
+        if (previous == null) return items.asSequence().toList()
+        var i = 0
+        while (items.hasNext()) {
+            val track = items.next()
+            if (i >= previous.size || previous[i] !== track) {
+                val changed = ArrayList<Track>(previous.size)
+                for (j in 0 until i) changed.add(previous[j])
+                changed.add(track)
+                items.forEachRemaining { changed.add(it) }
+                return changed
+            }
+            i++
+        }
+        return if (i == previous.size) previous else previous.take(i)
     }
 
     fun savePlaybackState(
@@ -2887,7 +2907,7 @@ class PlayerPreferences(context: Context) {
             val previous = lastWrittenQueue
             // Identity includes metadata replacements even when the song ID is unchanged.
             if (previous == null || writtenVersion != queueVersion || !queueFile.exists() ||
-                !sameQueueEntries(previous, queue)
+                (previous !== queue && !sameQueueEntries(previous, queue))
             ) {
                 val safeQueue = (queue as List<*>).filterIsInstance<Track>()
                 if (safeQueue.isEmpty()) {

@@ -49,6 +49,56 @@ internal fun reference(effects: Array<BypassableAudioProcessor>, input: ByteBuff
 class PlayerEffectsAudioProcessorTest {
     private val originalMode = AudioRoutingMatrix.modeProvider
 
+    @Test fun liveDeckIndexFollowsTogglesAndFlush() {
+        AudioRoutingMatrix.modeProvider = { AudioMode.STANDARD }
+        val deck = FxDeck()
+        val processor = PlayerEffectsAudioProcessor(arrayOf(deck.mono), deck, deckControlsToggles = true)
+        processor.configure(AudioProcessor.AudioFormat(48000, 2, C.ENCODING_PCM_16BIT))
+        processor.flush()
+        for (on in listOf(false, true, false, true)) {
+            deck.publish(com.alananasss.kittytune.ui.player.AudioEffectsState(isMonoEnabled = on))
+            repeat(3) { i ->
+                if (i == 2) processor.flush()
+                val block = pcm(512, seed = i + 1)
+                val original = bytes(block.duplicate())
+                processor.queueInput(block)
+                val output = bytes(processor.output)
+                if (on) {
+                    assertFalse(original.contentEquals(output))
+                    val samples = ByteBuffer.wrap(output).order(ByteOrder.nativeOrder())
+                    while (samples.hasRemaining()) assertEquals(samples.short, samples.short)
+                } else assertArrayEquals(original, output)
+            }
+        }
+        processor.reset()
+    }
+
+    @Test fun inlineSilenceInspectionPreservesBufferAndTracksLiveToggles() {
+        AudioRoutingMatrix.modeProvider = { AudioMode.STANDARD }
+        var events = 0
+        val detector = com.alananasss.kittytune.audio.silence.SilenceDetectorAudioProcessor(
+            minSilenceDurationUs = 1_000L
+        ) { events++ }
+        val input = ByteBuffer.allocateDirect(202).order(ByteOrder.BIG_ENDIAN)
+        input.position(2)
+        input.limit(194)
+        detector.inspect(input, 48000, 2)
+        assertEquals(0, events)
+        detector.instantModeEnabled = true
+        repeat(2) { detector.inspect(input, 48000, 2) }
+        assertEquals(1, events)
+        assertTrue(detector.isCurrentlySilent())
+        assertEquals(2, input.position())
+        assertEquals(194, input.limit())
+        assertEquals(ByteOrder.BIG_ENDIAN, input.order())
+        input.putShort(2, 0x4141.toShort())
+        detector.inspect(input, 48000, 2)
+        assertFalse(detector.isCurrentlySilent())
+        detector.instantModeEnabled = false
+        detector.inspect(input, 48000, 2)
+        assertFalse(detector.isCurrentlySilent())
+    }
+
     @After fun restoreRouting() { AudioRoutingMatrix.modeProvider = originalMode }
 
     private fun configured(effects: Array<BypassableAudioProcessor>, channels: Int = 2): PlayerEffectsAudioProcessor {

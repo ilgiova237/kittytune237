@@ -240,7 +240,7 @@ JNIEXPORT void JNICALL
 Java_com_alananasss_kittytune_audio_normalization_TrackNormalizerProcessor_nativeResetMeter(
     JNIEnv* env, jclass clazz, jlong handle) {
     TrackNormalizerState* s = (TrackNormalizerState*)(intptr_t)handle;
-    if (!s) return;
+    if (!s || (s->meter && s->measuredFrames == 0)) return;
     if (s->meter) ebur128_destroy(&s->meter);
     s->meter = createTrackMeter(s->channels, s->sampleRate);
     s->measuredFrames = 0;

@@ -773,7 +773,7 @@ fun PlaylistDetailScreen(
         }
     }
 
-    val rawTracks = if (playlistId == "likes") likedTracksRepo else tracks
+    val rawTracks = if (playlistId == "likes") likedTracksRepo else tracks.toList()
 
     val vibeChoices = remember(rawTracks, vibes, playlistId, reorderTick) { if (playlistId == "likes") vibeChoices(vibes, rawTracks) else emptyList() }
     val selectedChoice = vibeChoices.firstOrNull { it.vibe.id == selectedVibeId }
@@ -792,25 +792,21 @@ fun PlaylistDetailScreen(
         }
     }
 
-    val tracksToDisplay = remember(tracksFilteredByVibe, playlistSearchQuery, playlistSortBy, mixOrderedIds, reorderTick, downloads) {
-        val base = if (playlistId == "downloads") {
-            downloads.tracks
-        } else if (playlistSearchQuery.isEmpty() && playlistSortBy == TrackSortBy.RECENTLY_ADDED) {
-            tracksFilteredByVibe
-        } else {
-            val filtered = if (playlistSearchQuery.isEmpty()) {
-                tracksFilteredByVibe
-            } else {
-                tracksFilteredByVibe.filter {
-                    it.title?.contains(playlistSearchQuery, ignoreCase = true) == true ||
-                            it.user?.username?.contains(playlistSearchQuery, ignoreCase = true) == true
-                }
-            }
-            when (playlistSortBy) {
-                TrackSortBy.RECENTLY_ADDED -> filtered
-                TrackSortBy.FIRST_ADDED -> filtered.reversed()
-                TrackSortBy.TITLE_AZ -> filtered.sortedBy { it.title?.lowercase() ?: "" }
-                TrackSortBy.ARTIST_AZ -> filtered.sortedBy { it.user?.username?.lowercase() ?: "" }
+    val sortedTracks = remember(tracksFilteredByVibe, playlistSortBy, reorderTick, playlistId) {
+        if (playlistId == "downloads") emptyList() else when (playlistSortBy) {
+            TrackSortBy.RECENTLY_ADDED -> tracksFilteredByVibe
+            TrackSortBy.FIRST_ADDED -> tracksFilteredByVibe.reversed()
+            TrackSortBy.TITLE_AZ -> tracksFilteredByVibe.sortedBy { it.title?.lowercase() ?: "" }
+            TrackSortBy.ARTIST_AZ -> tracksFilteredByVibe.sortedBy { it.user?.username?.lowercase() ?: "" }
+        }
+    }
+    val tracksToDisplay = remember(sortedTracks, playlistSearchQuery, mixOrderedIds, downloads, playlistId) {
+        val base = when {
+            playlistId == "downloads" -> downloads.tracks
+            playlistSearchQuery.isEmpty() -> sortedTracks
+            else -> sortedTracks.filter {
+                it.title?.contains(playlistSearchQuery, ignoreCase = true) == true ||
+                    it.user?.username?.contains(playlistSearchQuery, ignoreCase = true) == true
             }
         }
         // The smart mix order rides on top of the base pipeline: known ids first, in the
@@ -1107,13 +1103,12 @@ fun PlaylistDetailScreen(
                     allCollectedTracks.addAll(likesResponse.collection.mapNotNull { it.track })
 
                     var nextUrl = likesResponse.next_href
-                    var safetyPageCount = 0
-                    while (nextUrl != null && safetyPageCount < 50) {
+                    val visited = HashSet<String>()
+                    while (nextUrl != null && visited.size < 50 && visited.add(nextUrl!!)) {
                         try {
                             val nextResponse = api.getTrackLikesNextPage(nextUrl!!)
                             allCollectedTracks.addAll(nextResponse.collection.mapNotNull { it.track })
                             nextUrl = nextResponse.next_href
-                            safetyPageCount++
                         } catch (e: Exception) {
                             e.printStackTrace()
                             break
@@ -1768,8 +1763,7 @@ fun PlaylistDetailScreen(
                                 playlistCover = playlistObj.fullResArtwork
                             }
                             if (localInDb != null) {
-                                db.updatePlaylist(
-                                    localInDb.copy(
+                                val updated = localInDb.copy(
                                         title = playlistObj.title.takeIf { !it.isNullOrBlank() } ?: localInDb.title,
                                         artworkUrl = playlistObj.fullResArtwork.takeIf { !it.isNullOrBlank() } ?: localInDb.artworkUrl,
                                         artist = playlistObj.user?.username ?: localInDb.artist,
@@ -1777,7 +1771,7 @@ fun PlaylistDetailScreen(
                                         trackCount = playlistObj.trackCount ?: playlistObj.tracks?.size ?: localInDb.trackCount,
                                         isAlbum = playlistObj.isRealAlbum
                                     )
-                                )
+                                if (updated != localInDb) db.updatePlaylist(updated)
                             }
                             playlistUser = playlistObj.user ?: playlistUser
                             val currentUserId = playerViewModel.currentUserId.takeIf { it != 0L }
@@ -1860,7 +1854,7 @@ fun PlaylistDetailScreen(
                                     id !in stillLinked || (p != null && com.alananasss.kittytune.data.PlaylistTrackEdits.isComplete(p.trackCount, p.tracks))
                                 }
                                 ownedRemoteTrackIds = ownedRemoteTrackIds?.takeIf { allRead }?.plus(partTracks.map { it.id })
-                                localInDb?.let { db.updatePlaylist(it.copy(trackCount = newTracks.size)) }
+                                localInDb?.takeIf { it.trackCount != newTracks.size }?.let { db.updatePlaylist(it.copy(trackCount = newTracks.size)) }
                             }
                         }
                     }
@@ -3188,7 +3182,7 @@ fun PlaylistDetailScreen(
                                                             if (!isDragging) {
                                                                 if (playlistSearchQuery.isNotBlank()) {
                                                                     playerViewModel.playPlaylist(
-                                                                        listOf(track) + rawTracks.filter { it.id != track.id },
+                                                                        queueFromSearch(track, rawTracks),
                                                                         0,
                                                                         playbackContext
                                                                     )
@@ -3250,7 +3244,7 @@ fun PlaylistDetailScreen(
                                                     onClick = hapticAction(HapticKind.UI) {
                                                         if (playlistSearchQuery.isNotBlank()) {
                                                             playerViewModel.playPlaylist(
-                                                                listOf(track) + rawTracks.filter { it.id != track.id },
+                                                                queueFromSearch(track, rawTracks),
                                                                 0,
                                                                 playbackContext
                                                             )
@@ -4720,3 +4714,9 @@ private fun com.alananasss.kittytune.data.local.DownloadedPlaylistSummary.asPlay
     isAlbum = isAlbum,
     permalinkUrl = permalinkUrl,
 )
+
+internal fun queueFromSearch(selected: Track, tracks: List<Track>): List<Track> =
+    buildList(tracks.size + 1) {
+        add(selected)
+        tracks.filterTo(this) { it.id != selected.id }
+    }

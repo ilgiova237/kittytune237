@@ -6,7 +6,6 @@ import android.content.ContextWrapper
 import android.content.SharedPreferences
 import android.os.Build
 import android.view.HapticFeedbackConstants
-import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.Crossfade
@@ -219,15 +218,6 @@ fun PixelPlayerScreen(
     val view = LocalView.current
     val prefs = remember { PlayerPreferences(context) }
 
-    DisposableEffect(viewModel.showInlineLyrics) {
-        val activity = context.findActivity()
-        if (viewModel.showInlineLyrics) {
-            activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        }
-        onDispose {
-            activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        }
-    }
 
     var backgroundStyle by remember { mutableStateOf(prefs.getPlayerStyle()) }
     val fadeUiEnabled by prefs.getAnimatedCoversFadeUiFlow().collectAsState(initial = prefs.getAnimatedCoversFadeUiEnabled())

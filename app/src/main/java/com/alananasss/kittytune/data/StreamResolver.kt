@@ -293,11 +293,11 @@
             }
         }
 
-        suspend fun resolveStreamWithDrm(context: Context, track: Track, forDownload: Boolean = false): ResolvedStream? {
+        suspend fun resolveStreamWithDrm(context: Context, track: Track, forDownload: Boolean = false, checkLocal: Boolean = true): ResolvedStream? {
             return withContext(Dispatchers.IO) {
                 val resolved: ResolvedStream? = run {
                     try {
-                        val localTrack = DownloadManager.getLocalTrack(track.id)?.takeIf { it.matchesPlayback(track) }
+                        val localTrack = if (checkLocal) DownloadManager.getLocalTrack(track.id)?.takeIf { it.matchesPlayback(track) } else null
                         val savedAudio = localTrack?.let { DownloadHealth.playablePath(context, it) }
                         if (savedAudio != null) {
                             if (savedAudio.startsWith(HlsDownload.SCHEME)) {

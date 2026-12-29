@@ -100,13 +100,27 @@ object AppleMusicCanvasProvider {
         return null
     }
 
-    suspend fun getBySongArtist(
+    // Square and tall artwork use the same catalog response. Keep it only
+    // for the lifetime of this lookup, with independent aspect selection.
+    internal class Lookup {
+        private val responses = HashMap<Pair<String, String>, String>()
+        @Synchronized fun body(url: String, token: String): String? {
+            val key = url to token
+            responses[key]?.let { return it }
+            return http.newCall(ampRequest(url, token)).execute().use { response ->
+                if (!response.isSuccessful) null else response.body?.string()?.also { responses[key] = it }
+            }
+        }
+    }
+
+    internal suspend fun getBySongArtist(
         song: String,
         artist: String,
         album: String? = null,
         isrc: String? = null,
         durationSeconds: Int? = null,
         preferredAspect: CanvasAspectPreference = CanvasAspectPreference.SQUARE,
+        lookup: Lookup = Lookup(),
     ): AppleMusicCanvas? = withContext(Dispatchers.IO) {
         val key = cacheKey(isrc, song, artist, preferredAspect)
         cache[key]?.let { return@withContext it }
@@ -127,13 +141,13 @@ object AppleMusicCanvasProvider {
 
             fun attempt(): Triple<AppleMusicCanvas?, CanvasMatchTier?, JSONObject?> {
                 if (resolvedIsrc != null) {
-                    val (canvasResult, songItem) = fetchByIsrc(resolvedIsrc, token, preferredAspect)
+                    val (canvasResult, songItem) = fetchByIsrc(resolvedIsrc, token, preferredAspect, lookup)
                     if (canvasResult != null) return Triple(canvasResult, CanvasMatchTier.ISRC_EXACT, songItem)
                     if (songItem != null) {
                         return Triple(null, CanvasMatchTier.ISRC_EXACT, songItem)
                     }
                 }
-                val (canvasResult, songItem, tier) = fetchBySearch(song, artist, durationSeconds, token, preferredAspect)
+                val (canvasResult, songItem, tier) = fetchBySearch(song, artist, durationSeconds, token, preferredAspect, lookup)
                 return Triple(canvasResult, tier, songItem)
             }
 
@@ -335,13 +349,11 @@ object AppleMusicCanvasProvider {
         isrc: String,
         token: String,
         aspect: CanvasAspectPreference,
+        lookup: Lookup = Lookup(),
     ): Pair<AppleMusicCanvas?, JSONObject?> {
         val url = buildAmpUrl("$AMP_BASE/v1/catalog/$STOREFRONT/songs", mapOf("filter[isrc]" to isrc))
 
-        val body = http.newCall(ampRequest(url, token)).execute().use { resp ->
-            if (!resp.isSuccessful) return null to null
-            resp.body?.string()
-        } ?: return null to null
+        val body = lookup.body(url, token) ?: return null to null
 
         val root = JSONObject(body)
         val foundId = root.optJSONArray("data")?.optJSONObject(0)?.optString("id")?.takeIf { it.isNotBlank() }
@@ -362,16 +374,14 @@ object AppleMusicCanvasProvider {
         durationSeconds: Int?,
         token: String,
         aspect: CanvasAspectPreference,
+        lookup: Lookup = Lookup(),
     ): Triple<AppleMusicCanvas?, JSONObject?, CanvasMatchTier> {
         val url = buildAmpUrl(
             "$AMP_BASE/v1/catalog/$STOREFRONT/search",
             mapOf("term" to "$song $artist", "types" to "songs", "limit" to "5"),
         )
 
-        val body = http.newCall(ampRequest(url, token)).execute().use { resp ->
-            if (!resp.isSuccessful) return Triple(null, null, CanvasMatchTier.FUZZY)
-            resp.body?.string()
-        } ?: return Triple(null, null, CanvasMatchTier.FUZZY)
+        val body = lookup.body(url, token) ?: return Triple(null, null, CanvasMatchTier.FUZZY)
 
         val root = JSONObject(body)
         val candidates = collectSearchSongs(root)

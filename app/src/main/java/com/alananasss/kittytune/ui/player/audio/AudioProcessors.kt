@@ -375,16 +375,16 @@ class ReverbAudioProcessor : BypassableAudioProcessor() {
     override fun onConfigureEffect(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
 
         val bufferSize = (inputAudioFormat.sampleRate * (delayMs / 1000.0)).toInt().coerceAtLeast(1) * inputAudioFormat.channelCount
-        buffer = FloatArray(bufferSize)
-        cursor = 0
+        pendingSize = bufferSize
         return inputAudioFormat
     }
 
+    private var pendingSize = 0
+
     override fun onEffectFlush() {
         cursor = 0
-        if (buffer.isNotEmpty()) {
-            buffer.fill(0f)
-        }
+        if (buffer.size == pendingSize) buffer.fill(0f) else buffer = FloatArray(pendingSize)
+        appliedResetGeneration = resetGeneration.get()
     }
 
     override fun processAudio(inputBuffer: ByteBuffer) {

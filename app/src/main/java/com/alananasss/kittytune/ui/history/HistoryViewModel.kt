@@ -79,6 +79,14 @@ class HistoryViewModel(application: Application) : AndroidViewModel(application)
             }
         }
 
+    private var contextsRequested = false
+
+    fun showContexts() {
+        if (contextsRequested) return
+        contextsRequested = true
+        viewModelScope.launch { loadContextsHistory() }
+    }
+
     init {
         loadData()
     }

@@ -37,6 +37,14 @@ class TrackNormalizerProcessor : BaseAudioProcessor() {
     @Volatile private var enabled = false
     @Volatile private var targetLufs = NORMAL_TARGET_LUFS
 
+    internal var silenceDetector: com.alananasss.kittytune.audio.silence.SilenceDetectorAudioProcessor? = null
+
+    private fun inspectOutput(output: ByteBuffer) {
+        if (inputAudioFormat.encoding == C.ENCODING_PCM_16BIT) {
+            silenceDetector?.inspect(output, inputAudioFormat.sampleRate, inputAudioFormat.channelCount)
+        }
+    }
+
     private var handle = 0L
     private var handleChannels = 0
     private var handleSampleRate = 0
@@ -133,6 +141,7 @@ class TrackNormalizerProcessor : BaseAudioProcessor() {
             val passthrough = replaceOutputBuffer(remaining)
             passthrough.put(inputBuffer)
             passthrough.flip()
+            inspectOutput(passthrough)
             return
         }
         val frameSize = inputAudioFormat.bytesPerFrame
@@ -143,6 +152,7 @@ class TrackNormalizerProcessor : BaseAudioProcessor() {
             val output = replaceOutputBuffer(remaining)
             output.put(inputBuffer)
             output.flip()
+            inspectOutput(output)
             return
         }
         val frames = remaining / frameSize
@@ -150,6 +160,7 @@ class TrackNormalizerProcessor : BaseAudioProcessor() {
         if (handle == 0L || frames == 0 || !inputBuffer.isDirect || !output.isDirect) {
             output.put(inputBuffer)
             output.flip()
+            inspectOutput(output)
             return
         }
 
@@ -184,11 +195,12 @@ class TrackNormalizerProcessor : BaseAudioProcessor() {
         inputBuffer.position(inputBuffer.limit())
         output.position(frames * frameSize)
         output.flip()
+        inspectOutput(output)
 
         if (readLevels) maybeStoreMeasurement()
 
         logSeconds += seconds
-        if (com.alananasss.kittytune.BuildConfig.DEBUG && logSeconds >= 2f) {
+        if (readLevels && com.alananasss.kittytune.BuildConfig.DEBUG && logSeconds >= 2f) {
             logSeconds = 0f
             Log.d(
                 TAG,
@@ -273,7 +285,10 @@ class TrackNormalizerProcessor : BaseAudioProcessor() {
     /** Records what was measured of the track playing, at most every 30 s and when it ends. */
     private fun maybeStoreMeasurement() {
         val measured = stats[4]
-        if (measured >= MIN_STORE_S && measured - lastStoredSeconds >= 30f) store()
+        if (measured >= MIN_STORE_S && measured - lastStoredSeconds >= 30f) {
+            if (known?.source == LoudnessStore.Source.FULL) return
+            store()
+        }
     }
 
     private fun finishTrack() {

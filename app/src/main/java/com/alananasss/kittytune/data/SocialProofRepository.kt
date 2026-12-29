@@ -9,6 +9,8 @@ import com.alananasss.kittytune.data.network.SoundCloudApi
 import com.alananasss.kittytune.domain.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.collections.immutable.persistentHashMapOf
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.util.concurrent.ConcurrentHashMap
@@ -17,7 +19,7 @@ object SocialProofRepository {
     private const val TAG = "SocialProofRepo"
     private var api: SoundCloudApi? = null
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
-    private val _socialLikersMap = MutableStateFlow<Map<Long, List<User>>>(emptyMap())
+    private val _socialLikersMap = MutableStateFlow(persistentHashMapOf<Long, List<User>>())
     val socialLikersMap: StateFlow<Map<Long, List<User>>> = _socialLikersMap.asStateFlow()
 
     private val requestedTrackIds = ConcurrentHashMap.newKeySet<Long>()
@@ -49,7 +51,7 @@ object SocialProofRepository {
     @Synchronized
     fun clear() {
         myUrn = null
-        _socialLikersMap.value = emptyMap()
+        _socialLikersMap.value = persistentHashMapOf()
         requestedTrackIds.clear()
         pendingBatchIds.clear()
         val oldJob = batchJob
@@ -65,9 +67,7 @@ object SocialProofRepository {
     fun putLikersForTrack(trackId: Long, users: List<User>) {
         if (trackId <= 0) return
         requestedTrackIds.add(trackId)
-        val current = _socialLikersMap.value.toMutableMap()
-        current[trackId] = users
-        _socialLikersMap.value = current
+        _socialLikersMap.update { it.put(trackId, users) }
     }
 
     fun requestSocialProof(trackId: Long) {
@@ -190,7 +190,7 @@ object SocialProofRepository {
 
             synchronized(this) {
                 if (batchJob !== owner) return
-                if (currentMap.isNotEmpty()) _socialLikersMap.value = _socialLikersMap.value + currentMap
+                if (currentMap.isNotEmpty()) _socialLikersMap.update { it.putAll(currentMap) }
                 for (id in idsToFetch) if (id !in currentMap) requestedTrackIds.remove(id)
             }
         } catch (e: CancellationException) {

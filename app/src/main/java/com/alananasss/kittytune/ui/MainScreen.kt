@@ -317,9 +317,11 @@ fun MainScreen(
         }
     }
 
-    LaunchedEffect(Unit) {
-        com.alananasss.kittytune.data.notifications.AppNotifiers.run(context) {
-            playerViewModel.currentUserId
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            com.alananasss.kittytune.data.notifications.AppNotifiers.run(context) {
+                playerViewModel.currentUserId
+            }
         }
     }
 
@@ -383,8 +385,10 @@ fun MainScreen(
         }
     }
 
-    if (playerViewModel.showLyricsSheet) {
-        DisposableEffect(Unit) {
+    val keepAwake = (playerViewModel.isPlayerExpanded || playerViewModel.showLyricsSheet) &&
+        playerViewModel.uiIsPlaying && prefs.getKeepScreenOn()
+    if (keepAwake) {
+        DisposableEffect(context) {
             val window = context.findActivity()?.window
             window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             onDispose { window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }

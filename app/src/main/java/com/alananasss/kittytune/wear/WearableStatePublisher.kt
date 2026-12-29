@@ -38,6 +38,24 @@ object WearableStatePublisher {
     private const val TAG = "WearableStatePublisher"
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var debounceJob: Job? = null
+    private var nextNodeProbe = 0L
+
+    // Only the periodic position tick is optional. Track and transport changes
+    // are still published immediately, including while a watch is reconnecting.
+    fun publishPositionIfConnected(context: Context) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now < nextNodeProbe) return
+        nextNodeProbe = now + 60_000L
+        val app = context.applicationContext
+        runCatching {
+            Wearable.getNodeClient(app).connectedNodes.addOnSuccessListener { nodes ->
+                if (nodes.isNotEmpty()) {
+                    nextNodeProbe = 0L
+                    publishCurrentState(app)
+                }
+            }
+        }
+    }
 
     /** Monotonic counter used to discard superseded publications. */
     @Volatile

@@ -24,8 +24,10 @@ object AnimatedCoverResolver {
 
         // 1. Check Apple Music in parallel (Square and Tall)
         val (appleSquare, appleTall) = coroutineScope {
+            val lookup = AppleMusicCanvasProvider.Lookup()
             val squareDeferred = async {
                 AppleMusicCanvasProvider.getBySongArtist(
+                    lookup = lookup,
                     song = title,
                     artist = artist,
                     album = album,
@@ -36,6 +38,7 @@ object AnimatedCoverResolver {
             }
             val tallDeferred = async {
                 AppleMusicCanvasProvider.getBySongArtist(
+                    lookup = lookup,
                     song = title,
                     artist = artist,
                     album = album,
